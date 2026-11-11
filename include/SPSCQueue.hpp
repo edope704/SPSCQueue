@@ -4,9 +4,8 @@
 #include <vector>
 
 #ifdef __has_cpp_attribute&& __has_cpp_attribute( nodiscard )
-#define EDP_SPSCQUEUE_NODISCARD
-#endif
-#ifndef EDP_SPSCQUEUE_NODISCARD
+#define EDP_SPSCQUEUE_NODISCARD [[nodiscard]]
+#else
 #define EDP_SPSCQUEUE_NODISCARD
 #endif
 
@@ -95,8 +94,8 @@ class SPSCQueue {
     size_t capacity_;
     T* slots;
 
-    std::atomic<size_t> read_idx_;
-    std::atomic<size_t> write_idx_;
+    std::atomic<size_t> read_idx_ = { 0 };
+    std::atomic<size_t> write_idx_ = { 0 };
 };
 
 }  // namespace edp
