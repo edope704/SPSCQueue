@@ -3,11 +3,12 @@
 #include <atomic>
 #include <vector>
 
-/*
- * Some informations/assumptions:
- * - [[nodiscard]] is expected to be available
- * - 1 slot is always left empty
- */
+#ifdef __has_cpp_attribute&& __has_cpp_attribute( nodiscard )
+#define EDP_SPSCQUEUE_NODISCARD
+#endif
+#ifndef EDP_SPSCQUEUE_NODISCARD
+#define EDP_SPSCQUEUE_NODISCARD
+#endif
 
 namespace edp {
 
@@ -24,6 +25,9 @@ class SPSCQueue {
 
     ~SPSCQueue() {
       // pop all items
+      while ( front() ) {
+        pop();
+      }
       delete slots;
     }
 
@@ -51,7 +55,7 @@ class SPSCQueue {
     /*
      * @returns A pointer to the first item in queue
      */
-    [[nodiscard]] T* front() const noexcept {
+    EDP_SPSCQUEUE_NODISCARD T* front() const noexcept {
       // slots empty
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
@@ -77,12 +81,12 @@ class SPSCQueue {
       read_idx_.store( next_read_idx, std::memory_order_release );
     }
 
-    [[nodiscard]] bool is_empty() const noexcept {
+    EDP_SPSCQUEUE_NODISCARD bool is_empty() const noexcept {
       return read_idx_.load( std::memory_order_acquire ) ==
              write_idx_.load( std::memory_order_acquire );
     }
 
-    [[nodiscard]] bool is_full() const noexcept {
+    EDP_SPSCQUEUE_NODISCARD bool is_full() const noexcept {
       return ( write_idx_.load( std::memory_order_acquire ) + 1 ) % capacity_ ==
              read_idx_.load( std::memory_order_acquire );
     }
