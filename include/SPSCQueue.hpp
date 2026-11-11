@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <new>  // hardware_destructive_interference_size
 #include <vector>
 
 #ifdef __has_cpp_attribute&& __has_cpp_attribute( nodiscard )
@@ -91,11 +92,17 @@ class SPSCQueue {
     }
 
   private:
+#ifdef __cpp_lib_hardware_interference_size
+    static constexpr size_t k_cache_line_size = std::hardware_destructive_interference_size;
+#else
+    static constexpr size_t k_cache_line_size = 64;
+#endif
+
     size_t capacity_;
     T* slots;
 
-    std::atomic<size_t> read_idx_ = { 0 };
-    std::atomic<size_t> write_idx_ = { 0 };
+    alignas( k_cache_line_size ) std::atomic<size_t> read_idx_ = { 0 };
+    alignas( k_cache_line_size ) std::atomic<size_t> write_idx_ = { 0 };
 };
 
 }  // namespace edp
