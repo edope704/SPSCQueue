@@ -1,0 +1,98 @@
+#pragma once
+
+#include <atomic>
+#include <vector>
+
+/*
+ * Some informations/assumptions:
+ * - [[nodiscard]] is expected to be available
+ * - 1 slot is always left empty
+ */
+
+namespace edp {
+
+template <class T>
+class SPSCQueue {
+  public:
+    SPSCQueue( size_t capacity ) : capacity_{ capacity } {
+      if ( capacity_ < 1 ) {
+        capacity_ = 1;
+      }
+      // dinamically allocate buffer
+      slots = new T[ capacity_ ];
+    }
+
+    ~SPSCQueue() {
+      // pop all items
+      delete slots;
+    }
+
+    /*
+     * Emplaces item at the back of the queue.
+     * This operation is blocking, as it keeps trying to emplace until a slot become available.
+     *
+     * @param item The item to emplace
+     */
+    void emplace( const T& item ) noexcept {
+      const auto write_idx = write_idx_.load( std::memory_order_relaxed );
+      auto read_idx = read_idx_.load( std::memory_order_relaxed );
+
+      const auto next_write_idx = ( write_idx + 1 ) % capacity_;
+
+      // wait while slots is full
+      while ( next_write_idx == read_idx ) {
+        read_idx = read_idx_.load( std::memory_order_acquire );
+      }
+      slots[ write_idx_ ] = item;
+
+      write_idx_.store( next_write_idx, std::memory_order_release );
+    }
+
+    /*
+     * @returns A pointer to the first item in queue
+     */
+    [[nodiscard]] T* front() const noexcept {
+      // slots empty
+      const auto write_idx = write_idx_.load( std::memory_order_relaxed );
+      const auto read_idx = read_idx_.load( std::memory_order_relaxed );
+
+      // return nullptr if the queue is empty
+      if ( write_idx == read_idx ) {
+        return nullptr;
+      }
+      return &slots[ read_idx ];
+    }
+
+    /*
+     * Remove the first item from the queue.
+     * This is supposedly used after a front() operation.
+     */
+    void pop() noexcept {
+      const auto read_idx = read_idx_.load( std::memory_order_acquire );
+      const auto next_read_idx = ( read_idx_ + 1 ) % capacity_;
+
+      // delete the element
+      ~slots[ read_idx_ ];
+
+      read_idx_.store( next_read_idx, std::memory_order_release );
+    }
+
+    [[nodiscard]] bool is_empty() const noexcept {
+      return read_idx_.load( std::memory_order_acquire ) ==
+             write_idx_.load( std::memory_order_acquire );
+    }
+
+    [[nodiscard]] bool is_full() const noexcept {
+      return ( write_idx_.load( std::memory_order_acquire ) + 1 ) % capacity_ ==
+             read_idx_.load( std::memory_order_acquire );
+    }
+
+  private:
+    size_t capacity_;
+    T* slots;
+
+    std::atomic<size_t> read_idx_;
+    std::atomic<size_t> write_idx_;
+};
+
+}  // namespace edp
