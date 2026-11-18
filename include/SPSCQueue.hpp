@@ -36,7 +36,12 @@ class SPSCQueue {
       delete slots;
     }
 
-    EDP_SPSCQUEUE_NODISCARD bool try_push( const T& item ) const noexcept {
+    /*
+     * Tries pushing an item at the back of the queue
+     * @param item the item to push
+     * @return true if the item was succesfully pushed, false otherwise
+     */
+    EDP_SPSCQUEUE_NODISCARD bool try_push( const T& item ) noexcept {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
       auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
@@ -77,7 +82,6 @@ class SPSCQueue {
      * @returns A pointer to the first item in queue
      */
     EDP_SPSCQUEUE_NODISCARD T* front() const noexcept {
-      // slots empty
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
@@ -112,6 +116,9 @@ class SPSCQueue {
              read_idx_.load( std::memory_order_acquire );
     }
 
+    /*
+     * @return the number of items in the queue
+     */
     EDP_SPSCQUEUE_NODISCARD size_t count() const noexcept {
       const auto wi = write_idx_.load( std::memory_order_acquire );
       const auto ri = read_idx_.load( std::memory_order_acquire );
@@ -133,6 +140,9 @@ class SPSCQueue {
     // Align to cache line size to avoid false sharing
     alignas( k_cache_line_size ) std::atomic<size_t> read_idx_ = { 0 };
     alignas( k_cache_line_size ) std::atomic<size_t> write_idx_ = { 0 };
+
+    template <class U>
+    friend struct SPSCQueueTester;
 };
 
 }  // namespace edp
