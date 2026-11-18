@@ -18,8 +18,13 @@ template <class T>
 class SPSCQueue {
   public:
     SPSCQueue( size_t capacity = 1 ) : capacity_{ capacity } {
+      // queue has at least one slot
       if ( capacity_ < 1 ) {
         capacity_ = 1;
+      }
+      // prevent overflowing size_t
+      if ( capacity_ > SIZE_MAX - 1 ) {
+        capacity_ = SIZE_MAX - 1;
       }
       // needs one extra (empy) slot
       capacity_++;
