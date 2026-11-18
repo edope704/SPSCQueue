@@ -13,7 +13,7 @@ void producer() {
     if ( queue.is_full() ) {
       std::printf( "Prod: queue is full. Waiting for item to be consumed...\n" );
     }
-    queue.emplace( item );
+    queue.push( item );
     std::printf( "Prod: item emplaced. Sleeping for 500ms\n" );
     std::this_thread::sleep_for( std::chrono::milliseconds( 500 ) );
   }
