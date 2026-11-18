@@ -15,7 +15,7 @@ struct SPSCQueueTester {
 
 }  // namespace edp
 
-TEST( UnitTest, ANewQueueIsEmpty ) {
+TEST( FunctionalityTest, ANewQueueIsEmpty ) {
   edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
 
   ASSERT_EQ( q.capacity(), DEFAULT_TEST_CAPACITY );
@@ -24,7 +24,7 @@ TEST( UnitTest, ANewQueueIsEmpty ) {
   ASSERT_EQ( q.front(), nullptr );
 }
 
-TEST( UnitTest, PushUntilFull ) {
+TEST( FunctionalityTest, PushUntilFull ) {
   edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
   edp::SPSCQueueTester<int> q_tester( &q );
 
@@ -39,12 +39,13 @@ TEST( UnitTest, PushUntilFull ) {
   ASSERT_EQ( q.try_push( i ), false );
   ASSERT_NE( q.front(), nullptr );
 
+  // check if items where correctly pushed
   for ( auto j{ 0u }; j < DEFAULT_TEST_CAPACITY; j++ ) {
     ASSERT_EQ( q_tester.slots_[ j ], j );
   }
 }
 
-TEST( UnitTest, PopUntilEmpty ) {
+TEST( FunctionalityTest, PopUntilEmpty ) {
   edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
 
   // fill q
@@ -53,6 +54,7 @@ TEST( UnitTest, PopUntilEmpty ) {
     i++;
   }
 
+  // empty queue while checking popped items
   auto expected{ 0u };
   auto count{ DEFAULT_TEST_CAPACITY };
   while ( q.front() ) {
@@ -68,7 +70,7 @@ TEST( UnitTest, PopUntilEmpty ) {
   ASSERT_EQ( q.count(), 0 );
 }
 
-TEST( UnitTest, WrapUpCorrectly ) {
+TEST( FunctionalityTest, WrapAroundCorrectly ) {
   edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
   edp::SPSCQueueTester<int> q_tester( &q );
 
