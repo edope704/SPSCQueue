@@ -33,6 +33,10 @@ class SPSCQueue {
       slots = new T[ capacity_ ];
     }
 
+    // Delete copy semantics
+    SPSCQueue( const SPSCQueue& other ) = delete;
+    SPSCQueue& operator=( const SPSCQueue& other ) = delete;
+
     ~SPSCQueue() {
       // pop all items
       while ( front() ) {
