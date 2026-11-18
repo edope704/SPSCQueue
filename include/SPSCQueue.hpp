@@ -4,8 +4,10 @@
 #include <new>  // hardware_destructive_interference_size
 #include <vector>
 
-#ifdef __has_cpp_attribute&& __has_cpp_attribute( nodiscard )
+#ifdef __has_cpp_attribute
+#ifdef __has_cpp_attribute( nodiscard )
 #define EDP_SPSCQUEUE_NODISCARD [[nodiscard]]
+#endif
 #else
 #define EDP_SPSCQUEUE_NODISCARD
 #endif
@@ -15,10 +17,13 @@ namespace edp {
 template <class T>
 class SPSCQueue {
   public:
-    SPSCQueue( size_t capacity ) : capacity_{ capacity } {
+    SPSCQueue( size_t capacity = 1 ) : capacity_{ capacity } {
       if ( capacity_ < 1 ) {
         capacity_ = 1;
       }
+      // needs one extra (empy) slot
+      capacity_++;
+
       // dinamically allocate buffer
       slots = new T[ capacity_ ];
     }
@@ -31,13 +36,29 @@ class SPSCQueue {
       delete slots;
     }
 
+    EDP_SPSCQUEUE_NODISCARD bool try_push( const T& item ) const noexcept {
+      const auto write_idx = write_idx_.load( std::memory_order_relaxed );
+      auto read_idx = read_idx_.load( std::memory_order_relaxed );
+
+      const auto next_write_idx = ( write_idx + 1 ) % capacity_;
+
+      // check if slots is full
+      if ( next_write_idx == read_idx ) {
+        return false;
+      }
+      slots[ write_idx_ ] = item;
+
+      write_idx_.store( next_write_idx, std::memory_order_release );
+      return true;
+    }
+
     /*
-     * Emplaces item at the back of the queue.
-     * This operation is blocking, as it keeps trying to emplace until a slot become available.
+     * Pushes item at the back of the queue.
+     * This operation is blocking, as it keeps trying to push until a slot become available.
      *
-     * @param item The item to emplace
+     * @param item The item to push
      */
-    void emplace( const T& item ) noexcept {
+    void push( const T& item ) noexcept {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
       auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
@@ -91,6 +112,14 @@ class SPSCQueue {
              read_idx_.load( std::memory_order_acquire );
     }
 
+    EDP_SPSCQUEUE_NODISCARD size_t count() const noexcept {
+      const auto wi = write_idx_.load( std::memory_order_acquire );
+      const auto ri = read_idx_.load( std::memory_order_acquire );
+      return wi >= ri ? wi - ri : capacity_ - ri + wi;
+    }
+
+    EDP_SPSCQUEUE_NODISCARD size_t capacity() const noexcept { return capacity_ - 1; }
+
   private:
 #ifdef __cpp_lib_hardware_interference_size
     static constexpr size_t k_cache_line_size = std::hardware_destructive_interference_size;
@@ -101,6 +130,7 @@ class SPSCQueue {
     size_t capacity_;
     T* slots;
 
+    // Align to cache line size to avoid false sharing
     alignas( k_cache_line_size ) std::atomic<size_t> read_idx_ = { 0 };
     alignas( k_cache_line_size ) std::atomic<size_t> write_idx_ = { 0 };
 };

@@ -2,7 +2,8 @@
 #include <random>
 #include <thread>
 
-#include "../include/SPSCQueue.hpp"
+#include "SPSCQueue.hpp"
+
 edp::SPSCQueue<int> queue{ 10 };
 
 void producer() {
@@ -21,7 +22,8 @@ void producer() {
 void consumer() {
   while ( true ) {
     std::printf( "Cons: consuming item...\n" );
-    if ( !queue.front() ) std::printf( "Cons: queue empty. Waiting for item to be produced...\n" );
+    if ( !queue.front() )
+      return;  // std::printf( "Cons: queue empty. Waiting for item to be produced...\n" );
     while ( !queue.front() );
     queue.pop();
     std::printf( "Cons: item consumed. Sleeping for 250ms\n" );
@@ -32,7 +34,7 @@ void consumer() {
 int main() {
   std::jthread producer_thread( producer );
 
-  std::this_thread::sleep_for( std::chrono::seconds( 10 ) );
+  while ( !queue.is_full() );
 
   std::jthread consumer_thread( consumer );
 
