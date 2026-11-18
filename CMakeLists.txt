@@ -24,8 +24,8 @@ add_executable( LockFreeTest
   src/SPSCQueueTest/LockFreeTest.cpp
   )
 
-add_executable( UnitTest 
-  src/SPSCQueueTest/UnitTest.cpp 
+add_executable( FunctionalityTest 
+  src/SPSCQueueTest/FunctionalityTest.cpp 
   )
 
 target_include_directories( demo 
@@ -36,17 +36,17 @@ target_include_directories( LockFreeTest
   PRIVATE include
   )
 
-target_include_directories( UnitTest 
+target_include_directories( FunctionalityTest 
   PRIVATE include 
   )
 
 target_link_libraries( LockFreeTest
   GTest::gtest_main
   )
-target_link_libraries( UnitTest
+target_link_libraries( FunctionalityTest
   GTest::gtest_main
   )
   
 include(GoogleTest)
 gtest_discover_tests( LockFreeTest )
-gtest_discover_tests( UnitTest )
+gtest_discover_tests( FunctionalityTest )
