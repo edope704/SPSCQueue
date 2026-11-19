@@ -9,12 +9,12 @@ edp::SPSCQueue<int> queue{ 10 };
 void producer() {
   while ( true ) {
     auto item = std::rand();
-    std::printf( "Prod: item produced, emplacing item in the queue...\n" );
+    std::printf( "Prod: item produced, pushing item in the queue...\n" );
     if ( queue.is_full() ) {
       std::printf( "Prod: queue is full. Waiting for item to be consumed...\n" );
     }
     queue.push( item );
-    std::printf( "Prod: item emplaced. Sleeping for 500ms\n" );
+    std::printf( "Prod: item pushed. Sleeping for 500ms\n" );
     std::this_thread::sleep_for( std::chrono::milliseconds( 500 ) );
   }
 }

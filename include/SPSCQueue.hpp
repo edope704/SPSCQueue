@@ -17,7 +17,7 @@ namespace edp {
 template <class T>
 class SPSCQueue {
   public:
-    SPSCQueue( size_t capacity = 1 ) : capacity_{ capacity } {
+    SPSCQueue( size_t capacity ) : capacity_{ capacity } {
       // queue has at least one slot
       if ( capacity_ < 1 ) {
         capacity_ = 1;
@@ -30,7 +30,7 @@ class SPSCQueue {
       capacity_++;
 
       // dinamically allocate buffer
-      slots = new T[ capacity_ ];
+      slots_ = new T[ capacity_ ];
     }
 
     // Delete copy semantics
@@ -42,7 +42,7 @@ class SPSCQueue {
       while ( front() ) {
         pop();
       }
-      delete slots;
+      delete slots_;
     }
 
     /*
@@ -50,17 +50,17 @@ class SPSCQueue {
      * @param item the item to push
      * @return true if the item was succesfully pushed, false otherwise
      */
-    EDP_SPSCQUEUE_NODISCARD bool try_push( const T& item ) noexcept {
+    EDP_SPSCQUEUE_NODISCARD inline bool try_push( const T& item ) noexcept {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
-      auto read_idx = read_idx_.load( std::memory_order_relaxed );
+      const auto read_idx = read_idx_.load( std::memory_order_acquire );
 
       const auto next_write_idx = ( write_idx + 1 ) % capacity_;
 
-      // check if slots is full
+      // check if slots_ is full
       if ( next_write_idx == read_idx ) {
         return false;
       }
-      slots[ write_idx_ ] = item;
+      slots_[ write_idx_ ] = item;
 
       write_idx_.store( next_write_idx, std::memory_order_release );
       return true;
@@ -72,17 +72,17 @@ class SPSCQueue {
      *
      * @param item The item to push
      */
-    void push( const T& item ) noexcept {
+    void inline push( const T& item ) noexcept {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
-      auto read_idx = read_idx_.load( std::memory_order_relaxed );
+      auto read_idx = read_idx_.load( std::memory_order_acquire );
 
       const auto next_write_idx = ( write_idx + 1 ) % capacity_;
 
-      // wait while slots is full
+      // wait while slots_ is full
       while ( next_write_idx == read_idx ) {
         read_idx = read_idx_.load( std::memory_order_acquire );
       }
-      slots[ write_idx_ ] = item;
+      slots_[ write_idx_ ] = item;
 
       write_idx_.store( next_write_idx, std::memory_order_release );
     }
@@ -90,37 +90,63 @@ class SPSCQueue {
     /*
      * @returns A pointer to the first item in queue
      */
-    EDP_SPSCQUEUE_NODISCARD T* front() const noexcept {
-      const auto write_idx = write_idx_.load( std::memory_order_relaxed );
+    EDP_SPSCQUEUE_NODISCARD inline T* front() const noexcept {
+      const auto write_idx = write_idx_.load( std::memory_order_acquire );
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
       // return nullptr if the queue is empty
       if ( write_idx == read_idx ) {
         return nullptr;
       }
-      return &slots[ read_idx ];
+      return &slots_[ read_idx ];
     }
 
     /*
-     * Remove the first item from the queue.
-     * This is supposedly used after a front() operation.
+     * Assign the first item to target, than remove it from the queue and destroy it
+     * @param target Existing output object
+     * @return True if target was overwritten, false otherwise (queue is empty)
      */
-    void pop() noexcept {
-      const auto read_idx = read_idx_.load( std::memory_order_acquire );
+    EDP_SPSCQUEUE_NODISCARD inline bool try_pop( T& target ) noexcept {
+      const auto read_idx = read_idx_.load( std::memory_order_relaxed );
+      const auto write_idx = write_idx_.load( std::memory_order_acquire );
+
+      // return if the queue is empty
+      if ( read_idx == write_idx ) return false;
+      // else save to target
+      target = slots_[ read_idx ];
+
+      // delete the item
+      ~slots_[ read_idx ];
+
       const auto next_read_idx = ( read_idx_ + 1 ) % capacity_;
+      read_idx_.store( next_read_idx, std::memory_order_release );
+      return true;
+    }
+
+    /*
+     * Destroy and remove the first item
+     * This is supposedly used after a front() operation returned a non-null pointer.
+     */
+    void inline pop() noexcept {
+      const auto read_idx = read_idx_.load( std::memory_order_relaxed );
+      const auto write_idx = write_idx_.load( std::memory_order_acquire );
+
+      // return if the queue is empty
+      if ( read_idx == write_idx ) return;
 
       // delete the element
-      ~slots[ read_idx_ ];
+      ~slots_[ read_idx ];
 
+      const auto next_read_idx = ( read_idx_ + 1 ) % capacity_;
       read_idx_.store( next_read_idx, std::memory_order_release );
     }
 
-    EDP_SPSCQUEUE_NODISCARD bool is_empty() const noexcept {
+    EDP_SPSCQUEUE_NODISCARD inline bool is_empty() const noexcept {
       return read_idx_.load( std::memory_order_acquire ) ==
              write_idx_.load( std::memory_order_acquire );
     }
 
-    EDP_SPSCQUEUE_NODISCARD bool is_full() const noexcept {
+    EDP_SPSCQUEUE_NODISCARD inline bool is_full() const noexcept {
       return ( write_idx_.load( std::memory_order_acquire ) + 1 ) % capacity_ ==
              read_idx_.load( std::memory_order_acquire );
     }
@@ -128,13 +154,13 @@ class SPSCQueue {
     /*
      * @return the number of items in the queue
      */
-    EDP_SPSCQUEUE_NODISCARD size_t count() const noexcept {
+    EDP_SPSCQUEUE_NODISCARD inline size_t count() const noexcept {
       const auto wi = write_idx_.load( std::memory_order_acquire );
       const auto ri = read_idx_.load( std::memory_order_acquire );
       return wi >= ri ? wi - ri : capacity_ - ri + wi;
     }
 
-    EDP_SPSCQUEUE_NODISCARD size_t capacity() const noexcept { return capacity_ - 1; }
+    EDP_SPSCQUEUE_NODISCARD inline size_t capacity() const noexcept { return capacity_ - 1; }
 
   private:
 #ifdef __cpp_lib_hardware_interference_size
@@ -144,7 +170,7 @@ class SPSCQueue {
 #endif
 
     size_t capacity_;
-    T* slots;
+    T* slots_;
 
     // Align to cache line size to avoid false sharing
     alignas( k_cache_line_size ) std::atomic<size_t> read_idx_ = { 0 };

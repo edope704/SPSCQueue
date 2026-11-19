@@ -9,7 +9,7 @@ namespace edp {
 // Friend struct for white-box testing
 template <class V>
 struct SPSCQueueTester {
-    explicit SPSCQueueTester( const SPSCQueue<V>* queue ) : slots_( queue->slots ) {}
+    explicit SPSCQueueTester( const SPSCQueue<V>* queue ) : slots_( queue->slots_ ) {}
     V* slots_;
 };
 
@@ -68,6 +68,8 @@ TEST( FunctionalityTest, PopUntilEmpty ) {
 
   ASSERT_EQ( q.is_empty(), true );
   ASSERT_EQ( q.count(), 0 );
+  auto item{ 0 };
+  ASSERT_EQ( q.try_pop( item ), false );
 }
 
 TEST( FunctionalityTest, WrapAroundCorrectly ) {

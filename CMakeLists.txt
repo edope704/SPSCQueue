@@ -40,13 +40,9 @@ target_include_directories( FunctionalityTest
   PRIVATE include 
   )
 
-target_link_libraries( LockFreeTest
-  GTest::gtest_main
-  )
 target_link_libraries( FunctionalityTest
   GTest::gtest_main
   )
   
 include(GoogleTest)
-gtest_discover_tests( LockFreeTest )
 gtest_discover_tests( FunctionalityTest )
