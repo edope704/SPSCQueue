@@ -172,9 +172,11 @@ class SPSCQueue {
     size_t capacity_;
     T* slots_;
 
-    // Align to cache line size to avoid false sharing
-    alignas( k_cache_line_size ) std::atomic<size_t> read_idx_ = { 0 };
-    alignas( k_cache_line_size ) std::atomic<size_t> write_idx_ = { 0 };
+    // Align to to avoid false sharing
+    // The alignment is twice the size of the cache line to avoid performance
+    // issues in cpus supporting adjacent line prefetcher
+    alignas( 2 * k_cache_line_size ) std::atomic<size_t> read_idx_{ 0 };
+    alignas( 2 * k_cache_line_size ) std::atomic<size_t> write_idx_{ 0 };
 
     template <class U>
     friend struct SPSCQueueTester;
