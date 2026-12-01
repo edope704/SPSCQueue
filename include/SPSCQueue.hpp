@@ -4,11 +4,12 @@
 #include <new>  // hardware_destructive_interference_size
 #include <vector>
 
-#ifdef __has_cpp_attribute
-#ifdef __has_cpp_attribute( nodiscard )
+#if defined( __has_cpp_attribute )
+#if __has_cpp_attribute( nodiscard )
 #define EDP_SPSCQUEUE_NODISCARD [[nodiscard]]
 #endif
-#else
+#endif
+#ifndef EDP_SPSCQUEUE_NODISCARD
 #define EDP_SPSCQUEUE_NODISCARD
 #endif
 
@@ -52,15 +53,17 @@ class SPSCQueue {
      */
     EDP_SPSCQUEUE_NODISCARD inline bool try_push( const T& item ) noexcept {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
-      const auto read_idx = read_idx_.load( std::memory_order_acquire );
 
-      const auto next_write_idx = ( write_idx + 1 ) % capacity_;
+      const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
 
       // check if slots_ is full
-      if ( next_write_idx == read_idx ) {
-        return false;
+      if ( next_write_idx == read_idx_cache_ ) {
+        read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
+        if ( next_write_idx == read_idx_cache_ ) {
+          return false;
+        }
       }
-      slots_[ write_idx_ ] = item;
+      slots_[ write_idx ] = item;
 
       write_idx_.store( next_write_idx, std::memory_order_release );
       return true;
@@ -74,15 +77,16 @@ class SPSCQueue {
      */
     void inline push( const T& item ) noexcept {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
-      auto read_idx = read_idx_.load( std::memory_order_acquire );
 
-      const auto next_write_idx = ( write_idx + 1 ) % capacity_;
+      const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
 
       // wait while slots_ is full
-      while ( next_write_idx == read_idx ) {
-        read_idx = read_idx_.load( std::memory_order_acquire );
+      if ( next_write_idx == read_idx_cache_ ) {
+        do {
+          read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
+        } while ( next_write_idx == read_idx_cache_ );
       }
-      slots_[ write_idx_ ] = item;
+      slots_[ write_idx ] = item;
 
       write_idx_.store( next_write_idx, std::memory_order_release );
     }
@@ -90,13 +94,15 @@ class SPSCQueue {
     /*
      * @returns A pointer to the first item in queue
      */
-    EDP_SPSCQUEUE_NODISCARD inline T* front() const noexcept {
-      const auto write_idx = write_idx_.load( std::memory_order_acquire );
+    EDP_SPSCQUEUE_NODISCARD inline T* front() noexcept {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
-      // return nullptr if the queue is empty
-      if ( write_idx == read_idx ) {
-        return nullptr;
+      // check if slots_ is empty
+      if ( read_idx == write_idx_cache_ ) {
+        write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
+        if ( read_idx == write_idx_cache_ ) {
+          return nullptr;
+        }
       }
       return &slots_[ read_idx ];
     }
@@ -108,17 +114,18 @@ class SPSCQueue {
      */
     EDP_SPSCQUEUE_NODISCARD inline bool try_pop( T& target ) noexcept {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
-      const auto write_idx = write_idx_.load( std::memory_order_acquire );
 
-      // return if the queue is empty
-      if ( read_idx == write_idx ) return false;
-      // else save to target
+      // check if slots_ is empty
+      if ( read_idx == write_idx_cache_ ) {
+        write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
+        if ( read_idx == write_idx_cache_ ) return false;
+      }
       target = slots_[ read_idx ];
 
       // delete the item
-      ~slots_[ read_idx ];
+      slots_[ read_idx ].~T();
 
-      const auto next_read_idx = ( read_idx_ + 1 ) % capacity_;
+      const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
       read_idx_.store( next_read_idx, std::memory_order_release );
       return true;
     }
@@ -129,15 +136,16 @@ class SPSCQueue {
      */
     void inline pop() noexcept {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
-      const auto write_idx = write_idx_.load( std::memory_order_acquire );
 
-      // return if the queue is empty
-      if ( read_idx == write_idx ) return;
+      if ( read_idx == write_idx_cache_ ) {
+        write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
+        if ( read_idx == write_idx_cache_ ) return;
+      }
 
       // delete the element
-      ~slots_[ read_idx ];
+      slots_[ read_idx ].~T();
 
-      const auto next_read_idx = ( read_idx_ + 1 ) % capacity_;
+      const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
       read_idx_.store( next_read_idx, std::memory_order_release );
     }
 
@@ -147,8 +155,9 @@ class SPSCQueue {
     }
 
     EDP_SPSCQUEUE_NODISCARD inline bool is_full() const noexcept {
-      return ( write_idx_.load( std::memory_order_acquire ) + 1 ) % capacity_ ==
-             read_idx_.load( std::memory_order_acquire );
+      const auto wi = write_idx_.load( std::memory_order_acquire );
+      const auto next_wi = ( wi + 1 == capacity_ ? 0 : wi + 1 );
+      return next_wi == read_idx_.load( std::memory_order_acquire );
     }
 
     /*
@@ -163,20 +172,30 @@ class SPSCQueue {
     EDP_SPSCQUEUE_NODISCARD inline size_t capacity() const noexcept { return capacity_ - 1; }
 
   private:
+#if defined( __GNUC__ ) || defined( __clang__ )
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Winterference-size"
+#endif
 #ifdef __cpp_lib_hardware_interference_size
     static constexpr size_t k_cache_line_size = std::hardware_destructive_interference_size;
 #else
     static constexpr size_t k_cache_line_size = 64;
 #endif
+#if defined( __GNUC__ ) || defined( __clang__ )
+#pragma GCC diagnostic pop
+#endif
 
     size_t capacity_;
     T* slots_;
 
-    // Align to to avoid false sharing
+    // Align to cache line size to avoid false sharing
     // The alignment is twice the size of the cache line to avoid performance
     // issues in cpus supporting adjacent line prefetcher
     alignas( 2 * k_cache_line_size ) std::atomic<size_t> read_idx_{ 0 };
     alignas( 2 * k_cache_line_size ) std::atomic<size_t> write_idx_{ 0 };
+
+    alignas( 2 * k_cache_line_size ) size_t read_idx_cache_{ 0 };
+    alignas( 2 * k_cache_line_size ) size_t write_idx_cache_{ 0 };
 
     template <class U>
     friend struct SPSCQueueTester;
