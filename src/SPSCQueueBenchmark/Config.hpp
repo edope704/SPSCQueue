@@ -1,0 +1,12 @@
+#include <cstddef>
+
+namespace CONFIG {
+
+int core1, core2{ -1 };
+
+size_t decoupled_queue_size;
+size_t decoupled_iters;
+size_t bounded_queue_size;
+size_t bounded_iters;
+
+};  // namespace CONFIG
