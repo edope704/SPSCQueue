@@ -172,17 +172,10 @@ class SPSCQueue {
     EDP_SPSCQUEUE_NODISCARD inline size_t capacity() const noexcept { return capacity_ - 1; }
 
   private:
-#if defined( __GNUC__ ) || defined( __clang__ )
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Winterference-size"
-#endif
 #ifdef __cpp_lib_hardware_interference_size
     static constexpr size_t k_cache_line_size = std::hardware_destructive_interference_size;
 #else
     static constexpr size_t k_cache_line_size = 64;
-#endif
-#if defined( __GNUC__ ) || defined( __clang__ )
-#pragma GCC diagnostic pop
 #endif
 
     size_t capacity_;
