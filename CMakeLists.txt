@@ -28,6 +28,10 @@ add_executable( FunctionalityTest
   src/SPSCQueueTest/FunctionalityTest.cpp 
   )
 
+add_executable( Benchmark 
+  src/SPSCQueueBenchmark/Benchmark.cpp
+  )
+
 target_include_directories( demo 
   PRIVATE include
   )
@@ -38,6 +42,10 @@ target_include_directories( LockFreeTest
 
 target_include_directories( FunctionalityTest 
   PRIVATE include 
+  )
+
+target_include_directories( Benchmark
+  PRIVATE include
   )
 
 target_link_libraries( FunctionalityTest
