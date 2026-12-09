@@ -25,7 +25,7 @@
 /*
  * Pins pthread_self() to core reducing scheduler variability
  */
-static void pin_thread( size_t core ) {
+static void pin_thread( int64_t core ) {
   if ( core < 0 ) {
     return;
   }
