@@ -36,12 +36,13 @@ static void pin_thread( size_t core ) {
   const auto err = pthread_setaffinity_np( pthread_self(), sizeof( cpu_set_t ), &cpuset );
   if ( err != 0 ) {
     std::cerr << "pthread_set_affinity_np: " << std::strerror( err ) << std::endl;
+    std::exit( EXIT_FAILURE );
   }
-  std::exit( EXIT_FAILURE );
 }
 
 /*
- * Runs consumer and produced synced
+ * Runs consumer and produced synced.
+ * For a better comparison, pin the two threads to a core different from the main thread
  * @param producer Producer thread
  * @param consumer Consumer thread
  * @param Core1 Core to pin producer thread
