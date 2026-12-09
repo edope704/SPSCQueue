@@ -23,7 +23,7 @@ int main() {
   constexpr size_t k_queue_capacity = ( 1 << 8 );
   constexpr size_t k_num_elements = 50'000'000;
 
-  std::printf( "Starting SPSCQueue LockFreeTest (Option 1: Monotonic Sequential Stream)...\n" );
+  std::printf( "Starting SPSCQueue LockFreeTest\n" );
   std::printf( "Queue capacity: %zu\n", k_queue_capacity );
   std::printf( "Total items:    %zu\n", k_num_elements );
 
@@ -70,7 +70,7 @@ int main() {
 
   if ( failed.load() ) {
     std::fprintf( stderr,
-                  "\n[FAIL] Race condition / data corruption detected!\n"
+                  "\n[FAIL] Race condition / data corruption detected\n"
                   "       Expected value: %zu\n"
                   "       Received value: %zu\n",
                   expected_on_failure, last_received );
