@@ -1,6 +1,8 @@
 #include <pthread.h>
+#include <rigtorp/SPSCQueue.h>
 
 #include <chrono>
+#include <concepts>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -42,7 +44,6 @@ static void pin_thread( int64_t core ) {
 
 /*
  * Runs consumer and produced synced.
- * For a better comparison, pin the two threads to a core different from the main thread
  * @param producer Producer thread
  * @param consumer Consumer thread
  * @param Core1 Core to pin producer thread
@@ -50,6 +51,7 @@ static void pin_thread( int64_t core ) {
  * @return Time needed for completion, in nanoseconds
  */
 template <class Producer, class Consumer>
+  requires std::invocable<Producer> && std::invocable<Consumer>
 static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& consumer ) {
   std::atomic<bool> consumer_ready{ false };
   std::atomic<bool> producer_ready{ false };
@@ -63,25 +65,17 @@ static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& 
     producer();
   } );
 
-  auto cons = std::thread( [ & ]() {
-    pin_thread( core2 );
-    consumer_ready.store( true, std::memory_order_release );
-    while ( !start_bm.load( std::memory_order_acquire ) );
-
-    consumer();
-  } );
-
   {
     using namespace std::chrono;
 
-    while ( !producer_ready.load( std::memory_order_acquire ) ||
-            !consumer_ready.load( std::memory_order_acquire ) );
+    pin_thread( core2 );
+    while ( !producer_ready.load( std::memory_order_acquire ) );
+    start_bm.store( true, std::memory_order_release );
 
     auto start = steady_clock::now();
 
-    start_bm.store( true, std::memory_order_release );
+    consumer();
     prod.join();
-    cons.join();
 
     auto finish = steady_clock::now();
     return duration_cast<nanoseconds>( finish - start ).count();
@@ -98,9 +92,41 @@ static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& 
  * @return Throughput in MOps/s
  */
 template <class Producer, class Consumer>
-static size_t benchmark_throughput( int core1, int core2, size_t iterations, Producer&& producer,
-                                    Consumer&& consumer ) {
-  return 0;
+  requires std::invocable<Producer, size_t> && std::invocable<Consumer, size_t>
+static float benchmark_throughput( int core1, int core2, size_t iterations, Producer&& producer,
+                                   Consumer&& consumer ) {
+  constexpr size_t prefill{ 1 << 16 };
+
+  auto run = [ & ]() {
+    auto prod = [ & ]() {
+      for ( size_t i{ prefill }; i < iterations + prefill; i++ ) {
+        producer( i );
+      }
+    };
+
+    auto cons = [ & ]() {
+      for ( size_t i{ 0 }; i < iterations; i++ ) {
+        consumer( i );
+      }
+    };
+
+    // Prefill the queue
+    for ( size_t i{ 0 }; i < prefill; i++ ) {
+      producer( i );
+    }
+
+    // Run the benchmark
+    auto bm = run_synced( core1, core2, prod, cons );
+
+    // consume the prefilled items
+    for ( size_t i{ iterations }; i < iterations + prefill; i++ ) {
+      consumer( i );
+    }
+    return bm;
+  };
+
+  run();
+  return ( iterations ) * 1000.0f / run();
 }
 
 /*
@@ -133,7 +159,45 @@ static size_t benchmark_RTT_cold( int core1, int core2, size_t iterations, Produ
   return 0;
 }
 
-int main() { return 0; }
+int main() {
+  CONFIG::core1 = 1;
+  CONFIG::core2 = 2;
+
+  // Run througput benchmark
+  auto edp_tp_res = []() {
+    edp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
+    auto prod = [ & ]( size_t i ) { q.push( i ); };
+    auto cons = [ & ]( size_t i ) {
+      size_t ev;
+      while ( !q.try_pop( ev ) );
+      if ( ev != i ) {
+        std::string err( "Value popped different from expected value" );
+        throw std::runtime_error( err );
+      }
+    };
+    return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters, prod,
+                                 cons );
+  }();
+
+  auto rigtorp_tp_res = []() {
+    rigtorp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
+    auto prod = [ & ]( size_t i ) { q.push( i ); };
+    auto cons = [ & ]( size_t i ) {
+      size_t ev;
+      while ( !q.try_pop( ev ) );
+      if ( ev != i ) {
+        std::string err( "Value popped different from expected value" );
+        throw std::runtime_error( err );
+      }
+    };
+    return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters, prod,
+                                 cons );
+  }();
+
+  std::printf( "Throguhput (Mops/s)\nedp::SPSCQueue: %f\nrigtorp::SPSCQueue: %f\n", edp_tp_res,
+               rigtorp_tp_res );
+  return 0;
+}
 
 #if defined( __GNUC__ ) || defined( __clang__ )
 #pragma GCC diagnostic pop
