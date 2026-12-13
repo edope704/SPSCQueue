@@ -1,7 +1,8 @@
 #pragma once
 
 #include <atomic>
-#include <new>  // hardware_destructive_interference_size
+#include <memory>  // allocator, construct_at, destroy_at
+#include <new>     // hardware_destructive_interference_size
 #include <vector>
 
 #if defined( __has_cpp_attribute )
@@ -30,8 +31,8 @@ class SPSCQueue {
       // needs one extra (empy) slot
       capacity_++;
 
-      // dinamically allocate buffer
-      slots_ = new T[ capacity_ ];
+      // dynamically allocate raw uninitialized buffer
+      slots_ = std::allocator_traits<std::allocator<T>>::allocate( alloc_, capacity_ );
     }
 
     // Delete copy semantics
@@ -43,7 +44,7 @@ class SPSCQueue {
       while ( front() ) {
         pop();
       }
-      delete slots_;
+      std::allocator_traits<std::allocator<T>>::deallocate( alloc_, slots_, capacity_ );
     }
 
     /*
@@ -63,7 +64,7 @@ class SPSCQueue {
           return false;
         }
       }
-      slots_[ write_idx ] = item;
+      std::construct_at( &slots_[ write_idx ], item );
 
       write_idx_.store( next_write_idx, std::memory_order_release );
       return true;
@@ -86,7 +87,7 @@ class SPSCQueue {
           read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
         } while ( next_write_idx == read_idx_cache_ );
       }
-      slots_[ write_idx ] = item;
+      std::construct_at( &slots_[ write_idx ], item );
 
       write_idx_.store( next_write_idx, std::memory_order_release );
     }
@@ -123,7 +124,7 @@ class SPSCQueue {
       target = slots_[ read_idx ];
 
       // delete the item
-      slots_[ read_idx ].~T();
+      std::destroy_at( &slots_[ read_idx ] );
 
       const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
       read_idx_.store( next_read_idx, std::memory_order_release );
@@ -143,7 +144,7 @@ class SPSCQueue {
       }
 
       // delete the element
-      slots_[ read_idx ].~T();
+      std::destroy_at( &slots_[ read_idx ] );
 
       const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
       read_idx_.store( next_read_idx, std::memory_order_release );
@@ -180,6 +181,7 @@ class SPSCQueue {
 
     size_t capacity_;
     T* slots_;
+    [[no_unique_address]] std::allocator<T> alloc_;
 
     // Align to cache line size to avoid false sharing
     // The alignment is twice the size of the cache line to avoid performance
