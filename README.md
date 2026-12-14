@@ -10,6 +10,10 @@ template <class T>
 class SPSCQueue;
 }
 ```
+## Features
+- Properly manages object lifetimes and supports non-default-constructible and non-trivially constructible types with ```std::allocator```
+- Aligns indexes to ```2 * std::hardware_interference_size```to avoid false sharing (even on processors supporting adjacent line prefetching).
+- Optimizes full-queue checks by accessing cached indexes.
 
 ## Interface
 
