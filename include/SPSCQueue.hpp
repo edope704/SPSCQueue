@@ -48,11 +48,59 @@ class SPSCQueue {
     }
 
     /*
+     * @brief Constructs an item in-place and inserts it into the queue
+     * @param args Constructor arguments
+     * @return True if the item was succesfully inserted, false otherwise
+     */
+    template <typename... Args>
+    EDP_SPSCQUEUE_NODISCARD inline bool try_emplace( Args&&... args ) {
+      const auto write_idx = write_idx_.load( std::memory_order_relaxed );
+
+      const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
+
+      // check if slots_ is full
+      if ( next_write_idx == read_idx_cache_ ) {
+        read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
+        if ( next_write_idx == read_idx_cache_ ) {
+          return false;
+        }
+      }
+      std::construct_at( &slots_[ write_idx ], std::forward<Args>( args )... );
+
+      write_idx_.store( next_write_idx, std::memory_order_release );
+      return true;
+    }
+
+    /*
+     * @brief Constructs an item in-place and inserts it into the queue. Spinlocks until a queue
+     * slot is available
+     * @param args Constructor arguments
+     */
+    template <typename... Args>
+    inline void emplace( Args&&... args ) {
+      const auto write_idx = write_idx_.load( std::memory_order_relaxed );
+
+      const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
+
+      // wait while slots_ is full
+      if ( next_write_idx == read_idx_cache_ ) {
+        do {
+          read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
+        } while ( next_write_idx == read_idx_cache_ );
+      }
+      std::construct_at( &slots_[ write_idx ], std::forward<Args>( args )... );
+
+      write_idx_.store( next_write_idx, std::memory_order_release );
+    }
+
+    /*
      * Tries pushing an item at the back of the queue
      * @param item the item to push
      * @return true if the item was succesfully pushed, false otherwise
      */
-    EDP_SPSCQUEUE_NODISCARD inline bool try_push( const T& item ) noexcept {
+    EDP_SPSCQUEUE_NODISCARD inline bool try_push( const T& item ) noexcept
+      requires std::is_copy_constructible_v<T>
+    {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
 
       const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
@@ -71,12 +119,13 @@ class SPSCQueue {
     }
 
     /*
-     * Pushes item at the back of the queue.
-     * This operation is blocking, as it keeps trying to push until a slot become available.
+     * Pushes item at the back of the queue. Spinlocks until a queue slot is available.
      *
      * @param item The item to push
      */
-    void inline push( const T& item ) noexcept {
+    void inline push( const T& item ) noexcept
+      requires std::is_copy_constructible_v<T>
+    {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
 
       const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
