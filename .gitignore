@@ -1,9 +1,10 @@
 
-notes.txt
 commit_message.txt
+
 CHANGELOG.md
 OPTIMIZATIONS.md
 IDEAS.md
+TODO.md
 
 .vscode/
 build/
