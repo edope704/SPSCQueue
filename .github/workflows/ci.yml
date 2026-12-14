@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build test executables
+        run: cmake --build build --target FunctionalityTest LockFreeTest --parallel 2
+
+      - name: Run functionality tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run lock-free stress test
+        run: ./build/LockFreeTest
