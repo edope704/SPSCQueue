@@ -155,8 +155,9 @@ class SPSCQueue {
         write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
         if ( read_idx == write_idx_cache_ ) return false;
       }
+
       if constexpr ( std::is_move_assignable_v<T> ) {
-        target = std::move( &slots_[ read_idx ] );
+        target = *std::move( &slots_[ read_idx ] );
       } else {
         target = slots_[ read_idx ];
       }
