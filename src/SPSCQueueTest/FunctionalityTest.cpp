@@ -25,8 +25,25 @@ struct SPSCQueueTester {
     explicit SPSCQueueTester( const SPSCQueue<V>* queue ) : slots_( queue->slots_ ) {}
     V* slots_;
 };
-
 }  // namespace edp
+
+struct Dummy {
+    Dummy( int i, char c, float f ) : i_{ i }, c_{ c }, f_{ f } {}
+    Dummy& operator=( const Dummy& other ) {
+      i_ = other.i_;
+      c_ = other.c_;
+      f_ = other.f_;
+      return *this;
+    }
+
+    bool operator==( const Dummy& other ) const {
+      return ( other.i_ == i_ && other.c_ == c_ && other.f_ == f_ );
+    }
+
+    int i_;
+    char c_;
+    float f_;
+};
 
 TEST( FunctionalityTest, ANewQueueIsEmpty ) {
   edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
@@ -37,7 +54,37 @@ TEST( FunctionalityTest, ANewQueueIsEmpty ) {
   ASSERT_EQ( q.front(), nullptr );
 }
 
-TEST( FunctionalityTest, PushUntilFull ) {
+TEST( FunctionalityTest, TryEmplaceUntilFull ) {
+  edp::SPSCQueue<Dummy> q( DEFAULT_TEST_CAPACITY );
+  edp::SPSCQueueTester<Dummy> q_tester( &q );
+
+  // fill q
+  auto i{ 0u };
+  auto c{ 'A' };
+  auto f{ 0.f };
+
+  while ( q.try_emplace( i++, c++, f++ ) ) {
+  }
+
+  ASSERT_EQ( q.count(), DEFAULT_TEST_CAPACITY );
+  ASSERT_EQ( q.is_full(), true );
+  ASSERT_EQ( q.try_emplace( i, c, f ), false );
+  ASSERT_NE( q.front(), nullptr );
+
+  // check if items where correctly pushed
+  i = 0;
+  c = 'A';
+  f = 0;
+  Dummy expected( i, c, f );
+  for ( auto j{ 0u }; j < DEFAULT_TEST_CAPACITY; j++ ) {
+    ASSERT_EQ( q_tester.slots_[ j ], expected );
+    expected.i_++;
+    expected.c_++;
+    expected.f_++;
+  }
+}
+
+TEST( FunctionalityTest, TryPushUntilFull ) {
   edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
   edp::SPSCQueueTester<int> q_tester( &q );
 
