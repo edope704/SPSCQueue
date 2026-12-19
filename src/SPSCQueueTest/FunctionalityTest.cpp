@@ -15,16 +15,6 @@
 
 #include "SPSCQueue.hpp"
 
-namespace edp {
-
-// Friend struct for white-box testing
-template <class V>
-struct SPSCQueueTester {
-    explicit SPSCQueueTester( const SPSCQueue<V>* queue ) : slots_( queue->slots_ ) {}
-    V* slots_;
-};
-}  // namespace edp
-
 struct Dummy {
     Dummy( int i, char c, float f ) : i_{ i }, c_{ c }, f_{ f } {}
     Dummy& operator=( const Dummy& other ) {
@@ -63,7 +53,6 @@ TEST_P( FunctionalityTest, ANewQueueIsEmpty ) {
 TEST_P( FunctionalityTest, TryEmplaceUntilFull ) {
   auto capacity = GetParam();
   edp::SPSCQueue<Dummy> q( capacity );
-  edp::SPSCQueueTester<Dummy> q_tester( &q );
   if ( capacity == 0 ) {
     capacity = 1;
   }
@@ -81,23 +70,25 @@ TEST_P( FunctionalityTest, TryEmplaceUntilFull ) {
   ASSERT_EQ( q.try_emplace( i, c, f ), false );
   ASSERT_NE( q.front(), nullptr );
 
-  // check if items where correctly pushed
+  // check if items were correctly pushed
   i = 0;
   c = 'A';
   f = 0;
   Dummy expected( i, c, f );
   for ( auto j{ 0u }; j < capacity; j++ ) {
-    ASSERT_EQ( q_tester.slots_[ j ], expected );
+    ASSERT_NE( q.front(), nullptr );
+    ASSERT_EQ( *q.front(), expected );
+    q.pop();
     expected.i_++;
     expected.c_++;
     expected.f_++;
   }
+  ASSERT_EQ( q.is_empty(), true );
 }
 
 TEST_P( FunctionalityTest, TryPushUntilFull ) {
   auto capacity = GetParam();
   edp::SPSCQueue<int> q( capacity );
-  edp::SPSCQueueTester<int> q_tester( &q );
   if ( capacity == 0 ) {
     capacity = 1;
   }
@@ -113,10 +104,13 @@ TEST_P( FunctionalityTest, TryPushUntilFull ) {
   ASSERT_EQ( q.try_push( i ), false );
   ASSERT_NE( q.front(), nullptr );
 
-  // check if items where correctly pushed
+  // check if items were correctly pushed
   for ( auto j{ 0u }; j < capacity; j++ ) {
-    ASSERT_EQ( q_tester.slots_[ j ], j );
+    ASSERT_NE( q.front(), nullptr );
+    ASSERT_EQ( *q.front(), j );
+    q.pop();
   }
+  ASSERT_EQ( q.is_empty(), true );
 }
 
 TEST_P( FunctionalityTest, PopUntilEmpty ) {

@@ -230,9 +230,6 @@ class SPSCQueue {
 
     alignas( 2 * k_cache_line_size ) size_t read_idx_cache_{ 0 };
     alignas( 2 * k_cache_line_size ) size_t write_idx_cache_{ 0 };
-
-    template <class U>
-    friend struct SPSCQueueTester;
 };
 
 }  // namespace edp
