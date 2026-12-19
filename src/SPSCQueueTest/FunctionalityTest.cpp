@@ -15,8 +15,6 @@
 
 #include "SPSCQueue.hpp"
 
-#define DEFAULT_TEST_CAPACITY 5
-
 namespace edp {
 
 // Friend struct for white-box testing
@@ -45,18 +43,30 @@ struct Dummy {
     float f_;
 };
 
-TEST( FunctionalityTest, ANewQueueIsEmpty ) {
-  edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
+class FunctionalityTest : public ::testing::TestWithParam<size_t> {};
 
-  ASSERT_EQ( q.capacity(), DEFAULT_TEST_CAPACITY );
+INSTANTIATE_TEST_SUITE_P( QueueCapacities, FunctionalityTest, ::testing::Values( 0u, 1u, 100u ) );
+
+TEST_P( FunctionalityTest, ANewQueueIsEmpty ) {
+  auto capacity = GetParam();
+  edp::SPSCQueue<int> q( capacity );
+  if ( capacity == 0 ) {
+    capacity = 1;
+  }
+
+  ASSERT_EQ( q.capacity(), capacity );
   ASSERT_EQ( q.count(), 0 );
   ASSERT_EQ( q.is_empty(), true );
   ASSERT_EQ( q.front(), nullptr );
 }
 
-TEST( FunctionalityTest, TryEmplaceUntilFull ) {
-  edp::SPSCQueue<Dummy> q( DEFAULT_TEST_CAPACITY );
+TEST_P( FunctionalityTest, TryEmplaceUntilFull ) {
+  auto capacity = GetParam();
+  edp::SPSCQueue<Dummy> q( capacity );
   edp::SPSCQueueTester<Dummy> q_tester( &q );
+  if ( capacity == 0 ) {
+    capacity = 1;
+  }
 
   // fill q
   auto i{ 0u };
@@ -66,7 +76,7 @@ TEST( FunctionalityTest, TryEmplaceUntilFull ) {
   while ( q.try_emplace( i++, c++, f++ ) ) {
   }
 
-  ASSERT_EQ( q.count(), DEFAULT_TEST_CAPACITY );
+  ASSERT_EQ( q.count(), capacity );
   ASSERT_EQ( q.is_full(), true );
   ASSERT_EQ( q.try_emplace( i, c, f ), false );
   ASSERT_NE( q.front(), nullptr );
@@ -76,7 +86,7 @@ TEST( FunctionalityTest, TryEmplaceUntilFull ) {
   c = 'A';
   f = 0;
   Dummy expected( i, c, f );
-  for ( auto j{ 0u }; j < DEFAULT_TEST_CAPACITY; j++ ) {
+  for ( auto j{ 0u }; j < capacity; j++ ) {
     ASSERT_EQ( q_tester.slots_[ j ], expected );
     expected.i_++;
     expected.c_++;
@@ -84,9 +94,13 @@ TEST( FunctionalityTest, TryEmplaceUntilFull ) {
   }
 }
 
-TEST( FunctionalityTest, TryPushUntilFull ) {
-  edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
+TEST_P( FunctionalityTest, TryPushUntilFull ) {
+  auto capacity = GetParam();
+  edp::SPSCQueue<int> q( capacity );
   edp::SPSCQueueTester<int> q_tester( &q );
+  if ( capacity == 0 ) {
+    capacity = 1;
+  }
 
   // fill q
   auto i{ 0u };
@@ -94,19 +108,23 @@ TEST( FunctionalityTest, TryPushUntilFull ) {
     i++;
   }
 
-  ASSERT_EQ( q.count(), DEFAULT_TEST_CAPACITY );
+  ASSERT_EQ( q.count(), capacity );
   ASSERT_EQ( q.is_full(), true );
   ASSERT_EQ( q.try_push( i ), false );
   ASSERT_NE( q.front(), nullptr );
 
   // check if items where correctly pushed
-  for ( auto j{ 0u }; j < DEFAULT_TEST_CAPACITY; j++ ) {
+  for ( auto j{ 0u }; j < capacity; j++ ) {
     ASSERT_EQ( q_tester.slots_[ j ], j );
   }
 }
 
-TEST( FunctionalityTest, PopUntilEmpty ) {
-  edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
+TEST_P( FunctionalityTest, PopUntilEmpty ) {
+  auto capacity = GetParam();
+  edp::SPSCQueue<int> q( capacity );
+  if ( capacity == 0 ) {
+    capacity = 1;
+  }
 
   // fill q
   auto i{ 0u };
@@ -116,7 +134,7 @@ TEST( FunctionalityTest, PopUntilEmpty ) {
 
   // empty queue while checking popped items
   auto expected{ 0u };
-  auto count{ DEFAULT_TEST_CAPACITY };
+  auto count{ capacity };
   while ( q.front() ) {
     ASSERT_EQ( q.count(), count );
     auto item = *q.front();
@@ -132,42 +150,47 @@ TEST( FunctionalityTest, PopUntilEmpty ) {
   ASSERT_EQ( q.try_pop( item ), false );
 }
 
-TEST( FunctionalityTest, WrapAroundCorrectly ) {
-  edp::SPSCQueue<int> q( DEFAULT_TEST_CAPACITY );
-  edp::SPSCQueueTester<int> q_tester( &q );
+TEST_P( FunctionalityTest, WrapAroundCorrectly ) {
+  auto capacity = GetParam();
+  edp::SPSCQueue<int> q( capacity );
 
-  // fill q
-  auto i{ 0u };
-  while ( q.try_push( i ) ) {
-    i++;
+  if ( capacity == 0 ) {
+    capacity = 1;
   }
 
-  // pop 3 times
-  q.pop();
-  q.pop();
-  q.pop();
+  auto next_push{ 0 };
+  auto next_pop{ 0 };
+  auto item{ 0 };
 
-  // push 3 new items
-  q.push( -1 );
-  q.push( -2 );
-  q.push( -3 );
-
+  // 1) fill q
+  while ( q.try_push( next_push ) ) {
+    next_push++;
+  }
   ASSERT_EQ( q.is_full(), true );
-  ASSERT_EQ( q.try_push( 0 ), false );
 
-  // because of the extra slot (marked x), the queue should be formed as follows:
-  // [-2][-3][x][3]..[-1], the last slot at index DEFAULT_TEST_CAPACITY
-  ASSERT_EQ( *q.front(), 3 );
-  ASSERT_EQ( q_tester.slots_[ 0 ], -2 );
-  ASSERT_EQ( q_tester.slots_[ DEFAULT_TEST_CAPACITY ], -1 );
-
-  // empty the queue and check that last item is -3
-  auto last{ 0u };
-  while ( q.front() ) {
-    last = *q.front();
-    q.pop();
+  // 2) pop half the elements (ceil so capacity 1 pops 1 element)
+  const auto half = ( capacity + 1 ) / 2;
+  for ( size_t j{ 0 }; j < half; j++ ) {
+    ASSERT_EQ( q.try_pop( item ), true );
+    ASSERT_EQ( item, next_pop );
+    next_pop++;
   }
-  ASSERT_EQ( last, -3 );
+
+  // 3) fill and pop 3 more times
+  for ( auto round{ 0u }; round < 3; round++ ) {
+    while ( q.try_push( next_push ) ) {
+      next_push++;
+    }
+    ASSERT_EQ( q.is_full(), true );
+
+    while ( q.try_pop( item ) ) {
+      ASSERT_EQ( item, next_pop );
+      next_pop++;
+    }
+    ASSERT_EQ( q.is_empty(), true );
+  }
+
+  ASSERT_EQ( next_pop, next_push );
 }
 
 #if defined( __GNUC__ ) || defined( __clang__ )
