@@ -48,11 +48,15 @@ class SPSCQueue {
     }
 
     /*
-     * Tries pushing an item at the back of the queue
-     * @param item the item to push
-     * @return true if the item was succesfully pushed, false otherwise
+     * @brief Constructs an item in-place and inserts it into the queue
+     * @param args Constructor arguments
+     * @return True if the item was succesfully inserted, false otherwise
      */
-    EDP_SPSCQUEUE_NODISCARD inline bool try_push( const T& item ) noexcept {
+    template <typename... Args>
+    EDP_SPSCQUEUE_NODISCARD inline bool try_emplace( Args&&... args ) noexcept(
+        std::is_nothrow_constructible_v<T, Args&&...> )
+      requires( std::is_constructible_v<T, Args&&...> )
+    {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
 
       const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
@@ -64,19 +68,21 @@ class SPSCQueue {
           return false;
         }
       }
-      std::construct_at( &slots_[ write_idx ], item );
+      std::construct_at( &slots_[ write_idx ], std::forward<Args>( args )... );
 
       write_idx_.store( next_write_idx, std::memory_order_release );
       return true;
     }
 
     /*
-     * Pushes item at the back of the queue.
-     * This operation is blocking, as it keeps trying to push until a slot become available.
-     *
-     * @param item The item to push
+     * @brief Constructs an item in-place and inserts it into the queue. Spinlocks until a queue
+     * slot is available
+     * @param args Constructor arguments
      */
-    void inline push( const T& item ) noexcept {
+    template <typename... Args>
+    inline void emplace( Args&&... args ) noexcept( std::is_nothrow_constructible_v<T, Args&&...> )
+      requires( std::is_constructible_v<T, Args&&...> )
+    {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
 
       const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
@@ -87,9 +93,32 @@ class SPSCQueue {
           read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
         } while ( next_write_idx == read_idx_cache_ );
       }
-      std::construct_at( &slots_[ write_idx ], item );
+      std::construct_at( &slots_[ write_idx ], std::forward<Args>( args )... );
 
       write_idx_.store( next_write_idx, std::memory_order_release );
+    }
+
+    /*
+     * Tries pushing an item at the back of the queue
+     * @param item the item to push
+     * @return true if the item was succesfully pushed, false otherwise
+     */
+    EDP_SPSCQUEUE_NODISCARD inline bool try_push( const T& item ) noexcept(
+        std::is_nothrow_copy_constructible_v<T> )
+      requires std::is_copy_constructible_v<T>
+    {
+      return try_emplace( item );
+    }
+
+    /*
+     * Pushes item at the back of the queue. Spinlocks until a queue slot is available.
+     *
+     * @param item The item to push
+     */
+    void inline push( const T& item ) noexcept( std::is_nothrow_copy_constructible_v<T> )
+      requires std::is_copy_constructible_v<T>
+    {
+      emplace( item );
     }
 
     /*
@@ -109,11 +138,16 @@ class SPSCQueue {
     }
 
     /*
-     * Assign the first item to target, than remove it from the queue and destroy it
+     * Assign the front item to target, than remove it from the queue and destroy it. item is moved
+     * if it's move assignable, copied otherwise
      * @param target Existing output object
      * @return True if target was overwritten, false otherwise (queue is empty)
      */
-    EDP_SPSCQUEUE_NODISCARD inline bool try_pop( T& target ) noexcept {
+    EDP_SPSCQUEUE_NODISCARD inline bool try_pop( T& target ) noexcept(
+        std::is_move_assignable_v<T> ? std::is_nothrow_move_assignable_v<T>
+                                     : std::is_nothrow_copy_assignable_v<T> )
+      requires( std::is_move_assignable_v<T> || std::is_copy_assignable_v<T> )
+    {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
       // check if slots_ is empty
@@ -121,7 +155,12 @@ class SPSCQueue {
         write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
         if ( read_idx == write_idx_cache_ ) return false;
       }
-      target = slots_[ read_idx ];
+
+      if constexpr ( std::is_move_assignable_v<T> ) {
+        target = *std::move( &slots_[ read_idx ] );
+      } else {
+        target = slots_[ read_idx ];
+      }
 
       // delete the item
       std::destroy_at( &slots_[ read_idx ] );
@@ -197,3 +236,5 @@ class SPSCQueue {
 };
 
 }  // namespace edp
+
+#undef EDP_SPSCQUEUE_NODISCARD
