@@ -141,22 +141,25 @@ static float benchmark_throughput( int core1, int core2, size_t iterations, Prod
 template <class Producer, class Consumer>
 static size_t benchmark_RTT_warm( int core1, int core2, size_t iterations, Producer&& producer,
                                   Consumer&& consumer ) {
-  return 0;
-}
+  auto run = [ & ]() {
+    auto prod = [ & ]() {
+      for ( size_t i{ 0 }; i < iterations; i++ ) {
+        producer( i );
+      }
+    };
 
-/*
- * Measures avarage RTT on warm cache condition
- * @param iterations The number of items to be produced/consumed
- * @param producer Producer thread
- * @param consumer Consumer thread
- * @param Core1 Core to pin producer thread
- * @param Core2 Core to pin consumer thread
- * @return RTT in nanoseconds
- */
-template <class Producer, class Consumer>
-static size_t benchmark_RTT_cold( int core1, int core2, size_t iterations, Producer&& producer,
-                                  Consumer&& consumer ) {
-  return 0;
+    auto cons = [ & ]() {
+      for ( size_t i{ 0 }; i < iterations; i++ ) {
+        consumer();
+      }
+    };
+
+    return run_synced( core1, core2, prod, cons );
+  };
+
+  // Warmup run
+  run();
+  return run() / iterations;
 }
 
 int main() {
@@ -179,6 +182,29 @@ int main() {
                                  cons );
   }();
 
+  auto edp_rtt_res = []() {
+    edp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
+    edp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
+
+    auto prod = [ & ]( size_t i ) {
+      // push into q_prod
+      q_prod.push( i );
+      // read back from q_cons
+      size_t item;
+      while ( !q_cons.try_pop( item ) );
+    };
+
+    auto cons = [ & ]() {
+      // read from q_prod
+      size_t item;
+      while ( !q_prod.try_pop( item ) );
+      // push back into q_cons
+      q_cons.push( item );
+    };
+
+    return benchmark_RTT_warm( CONFIG::core1, CONFIG::core2, CONFIG::rtt_iters, prod, cons );
+  }();
+
   auto rigtorp_tp_res = []() {
     rigtorp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
     auto prod = [ & ]( size_t i ) { q.push( i ); };
@@ -194,8 +220,33 @@ int main() {
                                  cons );
   }();
 
+  auto rigtorp_rtt_res = []() {
+    rigtorp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
+    rigtorp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
+
+    auto prod = [ & ]( size_t i ) {
+      // push into q_prod
+      q_prod.push( i );
+      // read back from q_cons
+      size_t item;
+      while ( !q_cons.try_pop( item ) );
+    };
+
+    auto cons = [ & ]() {
+      // read from q_prod
+      size_t item;
+      while ( !q_prod.try_pop( item ) );
+      // push back into q_cons
+      q_cons.push( item );
+    };
+
+    return benchmark_RTT_warm( CONFIG::core1, CONFIG::core2, CONFIG::rtt_iters, prod, cons );
+  }();
+
   std::printf( "Throguhput (Mops/s)\nedp::SPSCQueue: %f\nrigtorp::SPSCQueue: %f\n", edp_tp_res,
                rigtorp_tp_res );
+  std::printf( "RTT (ns)\nedp::SPSCQueue: %zu\nrigtorp::SPSCQueue: %zu\n", edp_rtt_res,
+               rigtorp_rtt_res );
   return 0;
 }
 
