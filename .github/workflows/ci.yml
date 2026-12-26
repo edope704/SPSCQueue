@@ -20,9 +20,9 @@ jobs:
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
       - name: Build test executables
-        run: cmake --build build --target FunctionalityTest LockFreeTest --parallel 2
+        run: cmake --build build --target FunctionalityTest ConstraintTest LockFreeTest --parallel 2
 
-      - name: Run functionality tests
+      - name: Run functionality and constraint tests
         run: ctest --test-dir build --output-on-failure
 
       - name: Run lock-free stress test

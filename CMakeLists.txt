@@ -3,6 +3,13 @@ cmake_minimum_required(VERSION 3.14)
 project(SPSCQueue)
 set(CMAKE_CXX_STANDARD 23)
 
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+set(CMAKE_CXX_FLAGS_DEBUG "-g")
+set(CMAKE_CXX_FLAGS_RELEASE "-O3")
+
 include(FetchContent)
 
 FetchContent_Declare(
@@ -28,6 +35,10 @@ add_executable( FunctionalityTest
   src/SPSCQueueTest/FunctionalityTest.cpp 
   )
 
+add_executable( ConstraintTest
+  src/SPSCQueueTest/ConstraintTest.cpp
+  )
+
 add_executable( Benchmark 
   src/SPSCQueueBenchmark/Benchmark.cpp
   )
@@ -44,6 +55,10 @@ target_include_directories( FunctionalityTest
   PRIVATE include 
   )
 
+target_include_directories( ConstraintTest
+  PRIVATE include
+  )
+
 target_include_directories( Benchmark
   PRIVATE include
   )
@@ -51,6 +66,11 @@ target_include_directories( Benchmark
 target_link_libraries( FunctionalityTest
   GTest::gtest_main
   )
+
+target_link_libraries( ConstraintTest
+  GTest::gtest_main
+  )
   
 include(GoogleTest)
 gtest_discover_tests( FunctionalityTest )
+gtest_discover_tests( ConstraintTest )
