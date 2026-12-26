@@ -35,6 +35,10 @@ add_executable( FunctionalityTest
   src/SPSCQueueTest/FunctionalityTest.cpp 
   )
 
+add_executable( ConstraintTest
+  src/SPSCQueueTest/ConstraintTest.cpp
+  )
+
 add_executable( Benchmark 
   src/SPSCQueueBenchmark/Benchmark.cpp
   )
@@ -51,6 +55,10 @@ target_include_directories( FunctionalityTest
   PRIVATE include 
   )
 
+target_include_directories( ConstraintTest
+  PRIVATE include
+  )
+
 target_include_directories( Benchmark
   PRIVATE include
   )
@@ -58,6 +66,11 @@ target_include_directories( Benchmark
 target_link_libraries( FunctionalityTest
   GTest::gtest_main
   )
+
+target_link_libraries( ConstraintTest
+  GTest::gtest_main
+  )
   
 include(GoogleTest)
 gtest_discover_tests( FunctionalityTest )
+gtest_discover_tests( ConstraintTest )
