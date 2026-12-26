@@ -157,7 +157,7 @@ class SPSCQueue {
       }
 
       if constexpr ( std::is_move_assignable_v<T> ) {
-        target = *std::move( &slots_[ read_idx ] );
+        target = std::move( slots_[ read_idx ] );
       } else {
         target = slots_[ read_idx ];
       }
