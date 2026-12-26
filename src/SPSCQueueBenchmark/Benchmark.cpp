@@ -1,12 +1,17 @@
 #include <pthread.h>
 #include <rigtorp/SPSCQueue.h>
 
+#include <algorithm>
 #include <chrono>
 #include <concepts>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <vector>
 
 // Ignore compile flags
 #if defined( __GNUC__ ) || defined( __clang__ )
@@ -94,9 +99,7 @@ static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& 
 template <class Producer, class Consumer>
   requires std::invocable<Producer, size_t> && std::invocable<Consumer, size_t>
 static float benchmark_throughput( int core1, int core2, size_t iterations, Producer&& producer,
-                                   Consumer&& consumer ) {
-  constexpr size_t prefill{ 1 << 16 };
-
+                                   Consumer&& consumer, size_t prefill = ( 1 << 16 ) ) {
   auto run = [ & ]() {
     auto prod = [ & ]() {
       for ( size_t i{ prefill }; i < iterations + prefill; i++ ) {
@@ -162,91 +165,172 @@ static size_t benchmark_RTT_warm( int core1, int core2, size_t iterations, Produ
   return run() / iterations;
 }
 
+template <class T>
+static T median( std::vector<T> values ) {
+  if ( values.empty() ) {
+    return T{};
+  }
+  std::sort( values.begin(), values.end() );
+  const auto n = values.size();
+  if ( n % 2 == 0 ) {
+    return static_cast<T>( values[ n / 2 - 1 ] + ( values[ n / 2 ] - values[ n / 2 - 1 ] ) / 2 );
+  }
+  return values[ n / 2 ];
+}
+
+struct QueueBenchmark {
+    std::string name;
+    std::function<float()> run_tp;
+    std::function<float()> run_bounded_tp;
+    std::function<size_t()> run_rtt;
+    std::vector<float> tp_results{};
+    std::vector<float> bounded_tp_results{};
+    std::vector<size_t> rtt_results{};
+};
+
 int main() {
   CONFIG::core1 = 1;
   CONFIG::core2 = 2;
 
-  // Run througput benchmark
-  auto edp_tp_res = []() {
-    edp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
-    auto prod = [ & ]( size_t i ) { q.push( i ); };
-    auto cons = [ & ]( size_t i ) {
-      size_t ev;
-      while ( !q.try_pop( ev ) );
-      if ( ev != i ) {
-        std::string err( "Value popped different from expected value" );
-        throw std::runtime_error( err );
+  std::vector<QueueBenchmark> queues{
+      {
+          "edp::SPSCQueue",
+          []() {
+            edp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
+            auto prod = [ & ]( size_t i ) { q.push( i ); };
+            auto cons = [ & ]( size_t i ) {
+              size_t ev;
+              while ( !q.try_pop( ev ) );
+              if ( ev != i ) {
+                throw std::runtime_error( "Value popped different from expected value" );
+              }
+            };
+            return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters,
+                                         prod, cons );
+          },
+          []() {
+            edp::SPSCQueue<size_t> q( CONFIG::bounded_queue_size );
+            auto prod = [ & ]( size_t i ) { q.push( i ); };
+            auto cons = [ & ]( size_t i ) {
+              size_t ev;
+              while ( !q.try_pop( ev ) );
+              if ( ev != i ) {
+                throw std::runtime_error( "Value popped different from expected value" );
+              }
+            };
+            return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::bounded_iters, prod,
+                                         cons, CONFIG::bounded_queue_size / 2 );
+          },
+          []() {
+            edp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
+            edp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
+            auto prod = [ & ]( size_t i ) {
+              q_prod.push( i );
+              size_t item;
+              while ( !q_cons.try_pop( item ) );
+            };
+            auto cons = [ & ]() {
+              size_t item;
+              while ( !q_prod.try_pop( item ) );
+              q_cons.push( item );
+            };
+            return benchmark_RTT_warm( CONFIG::core1, CONFIG::core2, CONFIG::rtt_iters, prod,
+                                       cons );
+          },
+      },
+      {
+          "rigtorp::SPSCQueue",
+          []() {
+            rigtorp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
+            auto prod = [ & ]( size_t i ) { q.push( i ); };
+            auto cons = [ & ]( size_t i ) {
+              size_t ev;
+              while ( !q.try_pop( ev ) );
+              if ( ev != i ) {
+                throw std::runtime_error( "Value popped different from expected value" );
+              }
+            };
+            return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters,
+                                         prod, cons );
+          },
+          []() {
+            rigtorp::SPSCQueue<size_t> q( CONFIG::bounded_queue_size );
+            auto prod = [ & ]( size_t i ) { q.push( i ); };
+            auto cons = [ & ]( size_t i ) {
+              size_t ev;
+              while ( !q.try_pop( ev ) );
+              if ( ev != i ) {
+                throw std::runtime_error( "Value popped different from expected value" );
+              }
+            };
+            return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::bounded_iters, prod,
+                                         cons, CONFIG::bounded_queue_size / 2 );
+          },
+          []() {
+            rigtorp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
+            rigtorp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
+            auto prod = [ & ]( size_t i ) {
+              q_prod.push( i );
+              size_t item;
+              while ( !q_cons.try_pop( item ) );
+            };
+            auto cons = [ & ]() {
+              size_t item;
+              while ( !q_prod.try_pop( item ) );
+              q_cons.push( item );
+            };
+            return benchmark_RTT_warm( CONFIG::core1, CONFIG::core2, CONFIG::rtt_iters, prod,
+                                       cons );
+          },
+      },
+  };
+
+  const auto num_queues = queues.size();
+  // Throughput: CONFIG::runs_per_order times with each queue running first
+  for ( size_t start{ 0 }; start < num_queues; start++ ) {
+    for ( size_t run{ 0 }; run < CONFIG::runs_per_order; run++ ) {
+      for ( size_t offset{ 0 }; offset < num_queues; offset++ ) {
+        auto& q = queues[ ( start + offset ) % num_queues ];
+        q.tp_results.push_back( q.run_tp() );
       }
-    };
-    return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters, prod,
-                                 cons );
-  }();
+    }
+  }
 
-  auto edp_rtt_res = []() {
-    edp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
-    edp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
-
-    auto prod = [ & ]( size_t i ) {
-      // push into q_prod
-      q_prod.push( i );
-      // read back from q_cons
-      size_t item;
-      while ( !q_cons.try_pop( item ) );
-    };
-
-    auto cons = [ & ]() {
-      // read from q_prod
-      size_t item;
-      while ( !q_prod.try_pop( item ) );
-      // push back into q_cons
-      q_cons.push( item );
-    };
-
-    return benchmark_RTT_warm( CONFIG::core1, CONFIG::core2, CONFIG::rtt_iters, prod, cons );
-  }();
-
-  auto rigtorp_tp_res = []() {
-    rigtorp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
-    auto prod = [ & ]( size_t i ) { q.push( i ); };
-    auto cons = [ & ]( size_t i ) {
-      size_t ev;
-      while ( !q.try_pop( ev ) );
-      if ( ev != i ) {
-        std::string err( "Value popped different from expected value" );
-        throw std::runtime_error( err );
+  // Bounded throughput: CONFIG::runs_per_order times with each queue running first
+  for ( size_t start{ 0 }; start < num_queues; start++ ) {
+    for ( size_t run{ 0 }; run < CONFIG::runs_per_order; run++ ) {
+      for ( size_t offset{ 0 }; offset < num_queues; offset++ ) {
+        auto& q = queues[ ( start + offset ) % num_queues ];
+        q.bounded_tp_results.push_back( q.run_bounded_tp() );
       }
-    };
-    return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters, prod,
-                                 cons );
-  }();
+    }
+  }
 
-  auto rigtorp_rtt_res = []() {
-    rigtorp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
-    rigtorp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
+  // RTT: CONFIG::runs_per_order times with each queue running first
+  for ( size_t start{ 0 }; start < num_queues; start++ ) {
+    for ( size_t run{ 0 }; run < CONFIG::runs_per_order; run++ ) {
+      for ( size_t offset{ 0 }; offset < num_queues; offset++ ) {
+        auto& q = queues[ ( start + offset ) % num_queues ];
+        q.rtt_results.push_back( q.run_rtt() );
+      }
+    }
+  }
 
-    auto prod = [ & ]( size_t i ) {
-      // push into q_prod
-      q_prod.push( i );
-      // read back from q_cons
-      size_t item;
-      while ( !q_cons.try_pop( item ) );
-    };
+  std::printf( "Throughput (Mops/s)\n" );
+  for ( const auto& q : queues ) {
+    std::printf( "%s: %f\n", q.name.c_str(), median( q.tp_results ) );
+  }
 
-    auto cons = [ & ]() {
-      // read from q_prod
-      size_t item;
-      while ( !q_prod.try_pop( item ) );
-      // push back into q_cons
-      q_cons.push( item );
-    };
+  std::printf( "Bounded Throughput (Mops/s)\n" );
+  for ( const auto& q : queues ) {
+    std::printf( "%s: %f\n", q.name.c_str(), median( q.bounded_tp_results ) );
+  }
 
-    return benchmark_RTT_warm( CONFIG::core1, CONFIG::core2, CONFIG::rtt_iters, prod, cons );
-  }();
+  std::printf( "RTT (ns)\n" );
+  for ( const auto& q : queues ) {
+    std::printf( "%s: %zu\n", q.name.c_str(), median( q.rtt_results ) );
+  }
 
-  std::printf( "Throguhput (Mops/s)\nedp::SPSCQueue: %f\nrigtorp::SPSCQueue: %f\n", edp_tp_res,
-               rigtorp_tp_res );
-  std::printf( "RTT (ns)\nedp::SPSCQueue: %zu\nrigtorp::SPSCQueue: %zu\n", edp_rtt_res,
-               rigtorp_rtt_res );
   return 0;
 }
 
