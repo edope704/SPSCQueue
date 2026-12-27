@@ -99,7 +99,7 @@ static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& 
 template <class Producer, class Consumer>
   requires std::invocable<Producer, size_t> && std::invocable<Consumer, size_t>
 static float benchmark_throughput( int core1, int core2, size_t iterations, Producer&& producer,
-                                   Consumer&& consumer, size_t prefill = ( 1 << 16 ) ) {
+                                   Consumer&& consumer, size_t prefill ) {
   auto run = [ & ]() {
     auto prod = [ & ]() {
       for ( size_t i{ prefill }; i < iterations + prefill; i++ ) {
@@ -173,7 +173,7 @@ static T median( std::vector<T> values ) {
   std::sort( values.begin(), values.end() );
   const auto n = values.size();
   if ( n % 2 == 0 ) {
-    return static_cast<T>( values[ n / 2 - 1 ] + ( values[ n / 2 ] - values[ n / 2 - 1 ] ) / 2 );
+    return static_cast<T>( ( values[ n / 2 ] + values[ n / 2 - 1 ] ) / 2 );
   }
   return values[ n / 2 ];
 }
@@ -188,9 +188,11 @@ struct QueueBenchmark {
     std::vector<size_t> rtt_results{};
 };
 
-int main() {
-  CONFIG::core1 = 1;
-  CONFIG::core2 = 2;
+int main( int argc, char** argv ) {
+  if ( argc == 3 ) {
+    CONFIG::core1 = std::stoi( argv[ 1 ] );
+    CONFIG::core2 = std::stoi( argv[ 2 ] );
+  }
 
   std::vector<QueueBenchmark> queues{
       {
@@ -206,7 +208,7 @@ int main() {
               }
             };
             return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters,
-                                         prod, cons );
+                                         prod, cons, CONFIG::decoupled_queue_size / 2 );
           },
           []() {
             edp::SPSCQueue<size_t> q( CONFIG::bounded_queue_size );
@@ -251,7 +253,7 @@ int main() {
               }
             };
             return benchmark_throughput( CONFIG::core1, CONFIG::core2, CONFIG::decoupled_iters,
-                                         prod, cons );
+                                         prod, cons, CONFIG::decoupled_queue_size / 2 );
           },
           []() {
             rigtorp::SPSCQueue<size_t> q( CONFIG::bounded_queue_size );
