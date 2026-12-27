@@ -16,21 +16,11 @@
 
 namespace edp {
 
-template <class T>
+template <class T, size_t Capacity>
+  requires( Capacity >= 1 && Capacity <= ( SIZE_MAX - 1 ) )
 class SPSCQueue {
   public:
-    SPSCQueue( size_t capacity ) : capacity_{ capacity } {
-      // queue has at least one slot
-      if ( capacity_ < 1 ) {
-        capacity_ = 1;
-      }
-      // prevent overflowing size_t
-      if ( capacity_ > SIZE_MAX - 1 ) {
-        capacity_ = SIZE_MAX - 1;
-      }
-      // needs one extra (empy) slot
-      capacity_++;
-
+    SPSCQueue() {
       // dynamically allocate raw uninitialized buffer
       slots_ = std::allocator_traits<std::allocator<T>>::allocate( alloc_, capacity_ );
     }
@@ -59,7 +49,7 @@ class SPSCQueue {
     {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
 
-      const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
+      const auto next_write_idx = next_idx_( write_idx );
 
       // check if slots_ is full
       if ( next_write_idx == read_idx_cache_ ) {
@@ -85,7 +75,7 @@ class SPSCQueue {
     {
       const auto write_idx = write_idx_.load( std::memory_order_relaxed );
 
-      const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
+      const auto next_write_idx = next_idx_( write_idx );
 
       // wait while slots_ is full
       if ( next_write_idx == read_idx_cache_ ) {
@@ -165,7 +155,7 @@ class SPSCQueue {
       // delete the item
       std::destroy_at( &slots_[ read_idx ] );
 
-      const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
+      const auto next_read_idx = next_idx_( read_idx );
       read_idx_.store( next_read_idx, std::memory_order_release );
       return true;
     }
@@ -185,7 +175,7 @@ class SPSCQueue {
       // delete the element
       std::destroy_at( &slots_[ read_idx ] );
 
-      const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
+      const auto next_read_idx = next_idx_( read_idx );
       read_idx_.store( next_read_idx, std::memory_order_release );
     }
 
@@ -196,7 +186,7 @@ class SPSCQueue {
 
     EDP_SPSCQUEUE_NODISCARD inline bool is_full() const noexcept {
       const auto wi = write_idx_.load( std::memory_order_acquire );
-      const auto next_wi = ( wi + 1 == capacity_ ? 0 : wi + 1 );
+      const auto next_wi = next_idx_( wi );
       return next_wi == read_idx_.load( std::memory_order_acquire );
     }
 
@@ -218,7 +208,10 @@ class SPSCQueue {
     static constexpr size_t k_cache_line_size = 64;
 #endif
 
-    size_t capacity_;
+    // 1 padding slot
+    constexpr size_t capacity_ = Capacity + 1;
+    static constexpr bool is_capacity_pow2_ = ( capacity_ % 2 == 0 );
+
     T* slots_;
     [[no_unique_address]] std::allocator<T> alloc_;
 
@@ -230,6 +223,18 @@ class SPSCQueue {
 
     alignas( 2 * k_cache_line_size ) size_t read_idx_cache_{ 0 };
     alignas( 2 * k_cache_line_size ) size_t write_idx_cache_{ 0 };
+
+    static constexpr inline size_t next_idx_( size_t idx ) {
+      if constexpr ( is_capacity_pow2_ ) {
+        return ( ( idx + 1 ) & ( capacity_ - 1 ) );
+      } else {
+        if ( idx + 1 == capacity_ ) {
+          return 0;
+        } else {
+          return ( idx + 1 );
+        }
+      }
+    }
 };
 
 }  // namespace edp
