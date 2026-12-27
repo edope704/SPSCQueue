@@ -58,8 +58,8 @@ static void pin_thread( int64_t core ) {
 template <class Producer, class Consumer>
   requires std::invocable<Producer> && std::invocable<Consumer>
 static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& consumer ) {
-  std::atomic<bool> consumer_ready{ false };
   std::atomic<bool> producer_ready{ false };
+  std::atomic<bool> producer_done{ false };
   std::atomic<bool> start_bm{ false };
 
   auto prod = std::thread( [ & ]() {
@@ -68,6 +68,7 @@ static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& 
     while ( !start_bm.load( std::memory_order_acquire ) );
 
     producer();
+    producer_done.store( true, std::memory_order_release );
   } );
 
   {
@@ -80,9 +81,12 @@ static size_t run_synced( int core1, int core2, Producer&& producer, Consumer&& 
     auto start = steady_clock::now();
 
     consumer();
-    prod.join();
+    while ( !producer_done.load( std::memory_order_acquire ) );
 
     auto finish = steady_clock::now();
+
+    prod.join();
+
     return duration_cast<nanoseconds>( finish - start ).count();
   }
 }
@@ -101,13 +105,13 @@ template <class Producer, class Consumer>
 static float benchmark_throughput( int core1, int core2, size_t iterations, Producer&& producer,
                                    Consumer&& consumer, size_t prefill ) {
   auto run = [ & ]() {
-    auto prod = [ & ]() {
+    auto prod = [ prefill, iterations, &producer ]() {
       for ( size_t i{ prefill }; i < iterations + prefill; i++ ) {
         producer( i );
       }
     };
 
-    auto cons = [ & ]() {
+    auto cons = [ iterations, &consumer ]() {
       for ( size_t i{ 0 }; i < iterations; i++ ) {
         consumer( i );
       }
@@ -128,6 +132,7 @@ static float benchmark_throughput( int core1, int core2, size_t iterations, Prod
     return bm;
   };
 
+  // warmup run
   run();
   return ( iterations ) * 1000.0f / run();
 }
@@ -145,13 +150,13 @@ template <class Producer, class Consumer>
 static size_t benchmark_RTT_warm( int core1, int core2, size_t iterations, Producer&& producer,
                                   Consumer&& consumer ) {
   auto run = [ & ]() {
-    auto prod = [ & ]() {
+    auto prod = [ iterations, &producer ]() {
       for ( size_t i{ 0 }; i < iterations; i++ ) {
         producer( i );
       }
     };
 
-    auto cons = [ & ]() {
+    auto cons = [ iterations, &consumer ]() {
       for ( size_t i{ 0 }; i < iterations; i++ ) {
         consumer();
       }

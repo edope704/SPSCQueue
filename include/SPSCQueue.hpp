@@ -25,14 +25,15 @@ class SPSCQueue {
         capacity_ = 1;
       }
       // prevent overflowing size_t
-      if ( capacity_ > SIZE_MAX - 1 ) {
-        capacity_ = SIZE_MAX - 1;
+      if ( capacity_ > SIZE_MAX - 2 * k_queue_padding - 1 ) {
+        capacity_ = SIZE_MAX - 2 * k_queue_padding - 1;
       }
       // needs one extra (empy) slot
       capacity_++;
 
       // dynamically allocate raw uninitialized buffer
-      slots_ = std::allocator_traits<std::allocator<T>>::allocate( alloc_, capacity_ );
+      slots_ = std::allocator_traits<std::allocator<T>>::allocate(
+          alloc_, capacity_ + 2 * k_queue_padding );
     }
 
     // Delete copy semantics
@@ -44,7 +45,8 @@ class SPSCQueue {
       while ( front() ) {
         pop();
       }
-      std::allocator_traits<std::allocator<T>>::deallocate( alloc_, slots_, capacity_ );
+      std::allocator_traits<std::allocator<T>>::deallocate( alloc_, slots_,
+                                                            capacity_ + k_queue_padding );
     }
 
     /*
@@ -62,13 +64,13 @@ class SPSCQueue {
       const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
 
       // check if slots_ is full
-      if ( next_write_idx == read_idx_cache_ ) {
+      if ( next_write_idx == read_idx_cache_ ) [[unlikely]] {
         read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
         if ( next_write_idx == read_idx_cache_ ) {
           return false;
         }
       }
-      std::construct_at( &slots_[ write_idx ], std::forward<Args>( args )... );
+      std::construct_at( &slots_[ write_idx + k_queue_padding ], std::forward<Args>( args )... );
 
       write_idx_.store( next_write_idx, std::memory_order_release );
       return true;
@@ -88,12 +90,12 @@ class SPSCQueue {
       const auto next_write_idx = ( write_idx + 1 == capacity_ ? 0 : write_idx + 1 );
 
       // wait while slots_ is full
-      if ( next_write_idx == read_idx_cache_ ) {
+      if ( next_write_idx == read_idx_cache_ ) [[unlikely]] {
         do {
           read_idx_cache_ = read_idx_.load( std::memory_order_acquire );
         } while ( next_write_idx == read_idx_cache_ );
       }
-      std::construct_at( &slots_[ write_idx ], std::forward<Args>( args )... );
+      std::construct_at( &slots_[ write_idx + k_queue_padding ], std::forward<Args>( args )... );
 
       write_idx_.store( next_write_idx, std::memory_order_release );
     }
@@ -128,13 +130,13 @@ class SPSCQueue {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
       // check if slots_ is empty
-      if ( read_idx == write_idx_cache_ ) {
+      if ( read_idx == write_idx_cache_ ) [[unlikely]] {
         write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
         if ( read_idx == write_idx_cache_ ) {
           return nullptr;
         }
       }
-      return &slots_[ read_idx ];
+      return &slots_[ read_idx + k_queue_padding ];
     }
 
     /*
@@ -151,19 +153,19 @@ class SPSCQueue {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
       // check if slots_ is empty
-      if ( read_idx == write_idx_cache_ ) {
+      if ( read_idx == write_idx_cache_ ) [[unlikely]] {
         write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
         if ( read_idx == write_idx_cache_ ) return false;
       }
 
       if constexpr ( std::is_move_assignable_v<T> ) {
-        target = std::move( slots_[ read_idx ] );
+        target = std::move( slots_[ read_idx + k_queue_padding ] );
       } else {
-        target = slots_[ read_idx ];
+        target = slots_[ read_idx + k_queue_padding ];
       }
 
       // delete the item
-      std::destroy_at( &slots_[ read_idx ] );
+      std::destroy_at( &slots_[ read_idx + k_queue_padding ] );
 
       const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
       read_idx_.store( next_read_idx, std::memory_order_release );
@@ -177,13 +179,13 @@ class SPSCQueue {
     void inline pop() noexcept {
       const auto read_idx = read_idx_.load( std::memory_order_relaxed );
 
-      if ( read_idx == write_idx_cache_ ) {
+      if ( read_idx == write_idx_cache_ ) [[unlikely]] {
         write_idx_cache_ = write_idx_.load( std::memory_order_acquire );
         if ( read_idx == write_idx_cache_ ) return;
       }
 
       // delete the element
-      std::destroy_at( &slots_[ read_idx ] );
+      std::destroy_at( &slots_[ read_idx + k_queue_padding ] );
 
       const auto next_read_idx = ( read_idx + 1 == capacity_ ? 0 : read_idx + 1 );
       read_idx_.store( next_read_idx, std::memory_order_release );
@@ -213,10 +215,13 @@ class SPSCQueue {
 
   private:
 #ifdef __cpp_lib_hardware_interference_size
-    static constexpr size_t k_cache_line_size = std::hardware_destructive_interference_size;
+    static constexpr size_t k_false_sharing_size = std::hardware_destructive_interference_size;
 #else
-    static constexpr size_t k_cache_line_size = 64;
+    static constexpr size_t k_false_sharing_size = 64;
 #endif
+
+    static constexpr size_t k_queue_padding =
+        k_false_sharing_size <= sizeof( T ) ? 0 : ( k_false_sharing_size - 1 ) / sizeof( T ) + 1;
 
     size_t capacity_;
     T* slots_;
@@ -225,11 +230,11 @@ class SPSCQueue {
     // Align to cache line size to avoid false sharing
     // The alignment is twice the size of the cache line to avoid performance
     // issues in cpus supporting adjacent line prefetcher
-    alignas( 2 * k_cache_line_size ) std::atomic<size_t> read_idx_{ 0 };
-    alignas( 2 * k_cache_line_size ) std::atomic<size_t> write_idx_{ 0 };
+    alignas( 2 * k_false_sharing_size ) std::atomic<size_t> read_idx_{ 0 };
+    alignas( 2 * k_false_sharing_size ) std::atomic<size_t> write_idx_{ 0 };
 
-    alignas( 2 * k_cache_line_size ) size_t read_idx_cache_{ 0 };
-    alignas( 2 * k_cache_line_size ) size_t write_idx_cache_{ 0 };
+    alignas( 2 * k_false_sharing_size ) size_t read_idx_cache_{ 0 };
+    alignas( 2 * k_false_sharing_size ) size_t write_idx_cache_{ 0 };
 };
 
 }  // namespace edp

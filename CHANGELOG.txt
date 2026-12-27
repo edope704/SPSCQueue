@@ -1,0 +1,15 @@
+perf: pad queue buffer, add branch hints, and improve benchmark accuracy
+
+SPSCQueue:
+- Pad both ends of the internal slots buffer (k_queue_padding) and offset
+  slot accesses to avoid false sharing with adjacent heap allocations
+- Add [[unlikely]] hints to full/empty cache-reload slow paths
+- Rename k_cache_line_size to k_false_sharing_size and update capacity clamp
+
+Benchmark:
+- Signal producer completion with an atomic flag so prod.join() runs
+  outside the timed window in run_synced() (and drop unused consumer_ready)
+- Capture loop bounds by value in benchmark lambdas to avoid per-iteration
+  memory reloads
+- Fix core1 default initialization to -1 in Config.hpp
+- Tune decoupled/RTT queue sizes, iteration counts, and runs_per_order
