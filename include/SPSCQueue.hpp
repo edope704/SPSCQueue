@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <bit>     // has_single_bit
 #include <memory>  // allocator, construct_at, destroy_at
 #include <new>     // hardware_destructive_interference_size
 #include <vector>
@@ -209,8 +210,8 @@ class SPSCQueue {
 #endif
 
     // 1 padding slot
-    constexpr size_t capacity_ = Capacity + 1;
-    static constexpr bool is_capacity_pow2_ = ( capacity_ % 2 == 0 );
+    static constexpr size_t capacity_ = Capacity + 1;
+    static constexpr bool is_capacity_pow2_ = std::has_single_bit( capacity_ );
 
     T* slots_;
     [[no_unique_address]] std::allocator<T> alloc_;

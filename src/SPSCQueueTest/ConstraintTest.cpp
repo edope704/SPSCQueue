@@ -15,10 +15,13 @@
 
 #include "SPSCQueue.hpp"
 
+#include <cstdint>
 #include <type_traits>
 #include <utility>
 
 namespace {
+
+constexpr size_t kTestCapacity = 2;
 
 struct Pinned {
     Pinned( int a, double b ) : a_{ a }, b_{ b } {}
@@ -96,6 +99,9 @@ struct NothrowMoveThrowingCopy {
     NothrowMoveThrowingCopy& operator=( NothrowMoveThrowingCopy&& ) noexcept { return *this; }
 };
 
+template <size_t Capacity>
+concept ValidQueueCapacity = requires { typename edp::SPSCQueue<int, Capacity>; };
+
 template <class Q, class... Args>
 concept CanTryEmplace =
     requires( Q& q, Args&&... args ) { q.try_emplace( std::forward<Args>( args )... ); };
@@ -115,14 +121,24 @@ concept CanTryPop = requires( Q& q, T& v ) { q.try_pop( v ); };
 
 }  // namespace
 
+TEST( ConstraintTest, CapacityConstraints ) {
+  EXPECT_FALSE( ( ValidQueueCapacity<0> ) );
+  EXPECT_TRUE( ( ValidQueueCapacity<1> ) );
+  EXPECT_TRUE( ( ValidQueueCapacity<10> ) );
+  EXPECT_TRUE( ( ValidQueueCapacity<15> ) );
+  EXPECT_TRUE( ( ValidQueueCapacity<16> ) );
+  EXPECT_TRUE( ( ValidQueueCapacity<SIZE_MAX - 1> ) );
+  EXPECT_FALSE( ( ValidQueueCapacity<SIZE_MAX> ) );
+}
+
 TEST( ConstraintTest, QueueIsNotCopyable ) {
-  EXPECT_FALSE( std::is_copy_constructible_v<edp::SPSCQueue<int>> );
-  EXPECT_FALSE( std::is_copy_assignable_v<edp::SPSCQueue<int>> );
+  EXPECT_FALSE( ( std::is_copy_constructible_v<edp::SPSCQueue<int, kTestCapacity>> ) );
+  EXPECT_FALSE( ( std::is_copy_assignable_v<edp::SPSCQueue<int, kTestCapacity>> ) );
 }
 
 TEST( ConstraintTest, EmplaceConstraints ) {
-  using PinnedQ = edp::SPSCQueue<Pinned>;
-  using IntQ = edp::SPSCQueue<int>;
+  using PinnedQ = edp::SPSCQueue<Pinned, kTestCapacity>;
+  using IntQ = edp::SPSCQueue<int, kTestCapacity>;
 
   // Pinned is constructible from (int, double), not default-constructible or from invalid args
   EXPECT_TRUE( ( CanTryEmplace<PinnedQ, int, double> ) );
@@ -139,8 +155,8 @@ TEST( ConstraintTest, EmplaceConstraints ) {
 }
 
 TEST( ConstraintTest, EmplaceNoexcept ) {
-  using NothrowQ = edp::SPSCQueue<NothrowOps>;
-  using ThrowingQ = edp::SPSCQueue<ThrowingOps>;
+  using NothrowQ = edp::SPSCQueue<NothrowOps, kTestCapacity>;
+  using ThrowingQ = edp::SPSCQueue<ThrowingOps, kTestCapacity>;
 
   EXPECT_TRUE( noexcept( std::declval<NothrowQ&>().try_emplace( 1 ) ) );
   EXPECT_TRUE( noexcept( std::declval<NothrowQ&>().emplace( 1 ) ) );
@@ -150,10 +166,10 @@ TEST( ConstraintTest, EmplaceNoexcept ) {
 }
 
 TEST( ConstraintTest, PushConstraints ) {
-  using IntQ = edp::SPSCQueue<int>;
-  using CopyOnlyQ = edp::SPSCQueue<CopyOnly>;
-  using MoveOnlyQ = edp::SPSCQueue<MoveOnly>;
-  using PinnedQ = edp::SPSCQueue<Pinned>;
+  using IntQ = edp::SPSCQueue<int, kTestCapacity>;
+  using CopyOnlyQ = edp::SPSCQueue<CopyOnly, kTestCapacity>;
+  using MoveOnlyQ = edp::SPSCQueue<MoveOnly, kTestCapacity>;
+  using PinnedQ = edp::SPSCQueue<Pinned, kTestCapacity>;
 
   EXPECT_TRUE( ( CanTryPush<IntQ, int> ) );
   EXPECT_TRUE( ( CanPush<IntQ, int> ) );
@@ -167,8 +183,8 @@ TEST( ConstraintTest, PushConstraints ) {
 }
 
 TEST( ConstraintTest, PushNoexcept ) {
-  using NothrowQ = edp::SPSCQueue<NothrowOps>;
-  using ThrowingQ = edp::SPSCQueue<ThrowingOps>;
+  using NothrowQ = edp::SPSCQueue<NothrowOps, kTestCapacity>;
+  using ThrowingQ = edp::SPSCQueue<ThrowingOps, kTestCapacity>;
 
   EXPECT_TRUE( noexcept( std::declval<NothrowQ&>().try_push( std::declval<const NothrowOps&>() ) ) );
   EXPECT_TRUE( noexcept( std::declval<NothrowQ&>().push( std::declval<const NothrowOps&>() ) ) );
@@ -179,10 +195,10 @@ TEST( ConstraintTest, PushNoexcept ) {
 }
 
 TEST( ConstraintTest, TryPopConstraints ) {
-  using IntQ = edp::SPSCQueue<int>;
-  using MoveOnlyQ = edp::SPSCQueue<MoveOnly>;
-  using CopyOnlyQ = edp::SPSCQueue<CopyOnly>;
-  using PinnedQ = edp::SPSCQueue<Pinned>;
+  using IntQ = edp::SPSCQueue<int, kTestCapacity>;
+  using MoveOnlyQ = edp::SPSCQueue<MoveOnly, kTestCapacity>;
+  using CopyOnlyQ = edp::SPSCQueue<CopyOnly, kTestCapacity>;
+  using PinnedQ = edp::SPSCQueue<Pinned, kTestCapacity>;
 
   EXPECT_TRUE( ( CanTryPop<IntQ, int> ) );
   EXPECT_TRUE( ( CanTryPop<MoveOnlyQ, MoveOnly> ) );
@@ -191,12 +207,12 @@ TEST( ConstraintTest, TryPopConstraints ) {
 }
 
 TEST( ConstraintTest, TryPopNoexcept ) {
-  using NothrowQ = edp::SPSCQueue<NothrowOps>;
-  using ThrowingQ = edp::SPSCQueue<ThrowingOps>;
-  using CopyOnlyQ = edp::SPSCQueue<CopyOnly>;
-  using MoveOnlyQ = edp::SPSCQueue<MoveOnly>;
-  using ThrowingMoveQ = edp::SPSCQueue<ThrowingMoveNothrowCopy>;
-  using NothrowMoveQ = edp::SPSCQueue<NothrowMoveThrowingCopy>;
+  using NothrowQ = edp::SPSCQueue<NothrowOps, kTestCapacity>;
+  using ThrowingQ = edp::SPSCQueue<ThrowingOps, kTestCapacity>;
+  using CopyOnlyQ = edp::SPSCQueue<CopyOnly, kTestCapacity>;
+  using MoveOnlyQ = edp::SPSCQueue<MoveOnly, kTestCapacity>;
+  using ThrowingMoveQ = edp::SPSCQueue<ThrowingMoveNothrowCopy, kTestCapacity>;
+  using NothrowMoveQ = edp::SPSCQueue<NothrowMoveThrowingCopy, kTestCapacity>;
 
   EXPECT_TRUE( noexcept( std::declval<NothrowQ&>().try_pop( std::declval<NothrowOps&>() ) ) );
   EXPECT_FALSE( noexcept( std::declval<ThrowingQ&>().try_pop( std::declval<ThrowingOps&>() ) ) );
@@ -211,7 +227,7 @@ TEST( ConstraintTest, TryPopNoexcept ) {
 }
 
 TEST( ConstraintTest, RuntimePinnedEmplaceFrontPop ) {
-  edp::SPSCQueue<Pinned> q( 2 );
+  edp::SPSCQueue<Pinned, kTestCapacity> q;
   EXPECT_TRUE( q.try_emplace( 42, 3.5 ) );
   ASSERT_NE( q.front(), nullptr );
   EXPECT_EQ( q.front()->a_, 42 );
@@ -221,7 +237,7 @@ TEST( ConstraintTest, RuntimePinnedEmplaceFrontPop ) {
 }
 
 TEST( ConstraintTest, RuntimeMoveOnlyEmplaceAndTryPop ) {
-  edp::SPSCQueue<MoveOnly> q( 2 );
+  edp::SPSCQueue<MoveOnly, kTestCapacity> q;
   EXPECT_TRUE( q.try_emplace( 7 ) );
   MoveOnly out;
   EXPECT_TRUE( q.try_pop( out ) );
@@ -230,7 +246,7 @@ TEST( ConstraintTest, RuntimeMoveOnlyEmplaceAndTryPop ) {
 }
 
 TEST( ConstraintTest, RuntimeCopyOnlyEmplaceAndTryPop ) {
-  edp::SPSCQueue<CopyOnly> q( 2 );
+  edp::SPSCQueue<CopyOnly, kTestCapacity> q;
   EXPECT_TRUE( q.try_emplace( 9 ) );
   CopyOnly out;
   EXPECT_TRUE( q.try_pop( out ) );

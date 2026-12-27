@@ -27,7 +27,7 @@ int main() {
   std::printf( "Queue capacity: %zu\n", k_queue_capacity );
   std::printf( "Total items:    %zu\n", k_num_elements );
 
-  edp::SPSCQueue<size_t> queue( k_queue_capacity );
+  edp::SPSCQueue<size_t, k_queue_capacity> queue;
 
   std::atomic<bool> failed{ false };
   size_t last_received{ 0 };

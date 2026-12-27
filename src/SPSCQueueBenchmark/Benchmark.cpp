@@ -196,7 +196,7 @@ int main() {
       {
           "edp::SPSCQueue",
           []() {
-            edp::SPSCQueue<size_t> q( CONFIG::decoupled_queue_size );
+            edp::SPSCQueue<size_t, CONFIG::decoupled_queue_size> q;
             auto prod = [ & ]( size_t i ) { q.push( i ); };
             auto cons = [ & ]( size_t i ) {
               size_t ev;
@@ -209,7 +209,7 @@ int main() {
                                          prod, cons );
           },
           []() {
-            edp::SPSCQueue<size_t> q( CONFIG::bounded_queue_size );
+            edp::SPSCQueue<size_t, CONFIG::bounded_queue_size> q;
             auto prod = [ & ]( size_t i ) { q.push( i ); };
             auto cons = [ & ]( size_t i ) {
               size_t ev;
@@ -222,8 +222,8 @@ int main() {
                                          cons, CONFIG::bounded_queue_size / 2 );
           },
           []() {
-            edp::SPSCQueue<size_t> q_prod( CONFIG::rtt_queue_size );
-            edp::SPSCQueue<size_t> q_cons( CONFIG::rtt_queue_size );
+            edp::SPSCQueue<size_t, CONFIG::rtt_queue_size> q_prod;
+            edp::SPSCQueue<size_t, CONFIG::rtt_queue_size> q_cons;
             auto prod = [ & ]( size_t i ) {
               q_prod.push( i );
               size_t item;

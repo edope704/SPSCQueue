@@ -4,7 +4,7 @@
 
 #include "SPSCQueue.hpp"
 
-edp::SPSCQueue<int> queue{ 10 };
+edp::SPSCQueue<int, 10> queue;
 
 void producer() {
   while ( true ) {

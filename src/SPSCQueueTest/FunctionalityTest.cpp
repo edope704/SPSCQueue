@@ -15,6 +15,8 @@
 
 #include "SPSCQueue.hpp"
 
+#include <type_traits>
+
 struct Dummy {
     Dummy( int i, char c, float f ) : i_{ i }, c_{ c }, f_{ f } {}
     Dummy& operator=( const Dummy& other ) {
@@ -33,16 +35,24 @@ struct Dummy {
     float f_;
 };
 
-class FunctionalityTest : public ::testing::TestWithParam<size_t> {};
+template <typename Cap>
+class FunctionalityTest : public ::testing::Test {
+  protected:
+    static constexpr size_t kCapacity = Cap::value;
+};
 
-INSTANTIATE_TEST_SUITE_P( QueueCapacities, FunctionalityTest, ::testing::Values( 0u, 1u, 100u ) );
+using QueueCapacities = ::testing::Types<
+    std::integral_constant<size_t, 1>,   // min valid (internal capacity_ = 2, pow2)
+    std::integral_constant<size_t, 10>,  // internal capacity_ = 11 (non-pow2)
+    std::integral_constant<size_t, 15>,  // internal capacity_ = 16 (pow2)
+    std::integral_constant<size_t, 16>   // internal capacity_ = 17 (non-pow2)
+    >;
 
-TEST_P( FunctionalityTest, ANewQueueIsEmpty ) {
-  auto capacity = GetParam();
-  edp::SPSCQueue<int> q( capacity );
-  if ( capacity == 0 ) {
-    capacity = 1;
-  }
+TYPED_TEST_SUITE( FunctionalityTest, QueueCapacities );
+
+TYPED_TEST( FunctionalityTest, ANewQueueIsEmpty ) {
+  constexpr auto capacity = TestFixture::kCapacity;
+  edp::SPSCQueue<int, capacity> q;
 
   ASSERT_EQ( q.capacity(), capacity );
   ASSERT_EQ( q.count(), 0 );
@@ -50,12 +60,9 @@ TEST_P( FunctionalityTest, ANewQueueIsEmpty ) {
   ASSERT_EQ( q.front(), nullptr );
 }
 
-TEST_P( FunctionalityTest, TryEmplaceUntilFull ) {
-  auto capacity = GetParam();
-  edp::SPSCQueue<Dummy> q( capacity );
-  if ( capacity == 0 ) {
-    capacity = 1;
-  }
+TYPED_TEST( FunctionalityTest, TryEmplaceUntilFull ) {
+  constexpr auto capacity = TestFixture::kCapacity;
+  edp::SPSCQueue<Dummy, capacity> q;
 
   // fill q
   auto i{ 0u };
@@ -86,12 +93,9 @@ TEST_P( FunctionalityTest, TryEmplaceUntilFull ) {
   ASSERT_EQ( q.is_empty(), true );
 }
 
-TEST_P( FunctionalityTest, TryPushUntilFull ) {
-  auto capacity = GetParam();
-  edp::SPSCQueue<int> q( capacity );
-  if ( capacity == 0 ) {
-    capacity = 1;
-  }
+TYPED_TEST( FunctionalityTest, TryPushUntilFull ) {
+  constexpr auto capacity = TestFixture::kCapacity;
+  edp::SPSCQueue<int, capacity> q;
 
   // fill q
   auto i{ 0u };
@@ -113,12 +117,9 @@ TEST_P( FunctionalityTest, TryPushUntilFull ) {
   ASSERT_EQ( q.is_empty(), true );
 }
 
-TEST_P( FunctionalityTest, PopUntilEmpty ) {
-  auto capacity = GetParam();
-  edp::SPSCQueue<int> q( capacity );
-  if ( capacity == 0 ) {
-    capacity = 1;
-  }
+TYPED_TEST( FunctionalityTest, PopUntilEmpty ) {
+  constexpr auto capacity = TestFixture::kCapacity;
+  edp::SPSCQueue<int, capacity> q;
 
   // fill q
   auto i{ 0u };
@@ -144,13 +145,9 @@ TEST_P( FunctionalityTest, PopUntilEmpty ) {
   ASSERT_EQ( q.try_pop( item ), false );
 }
 
-TEST_P( FunctionalityTest, WrapAroundCorrectly ) {
-  auto capacity = GetParam();
-  edp::SPSCQueue<int> q( capacity );
-
-  if ( capacity == 0 ) {
-    capacity = 1;
-  }
+TYPED_TEST( FunctionalityTest, WrapAroundCorrectly ) {
+  constexpr auto capacity = TestFixture::kCapacity;
+  edp::SPSCQueue<int, capacity> q;
 
   auto next_push{ 0 };
   auto next_pop{ 0 };
