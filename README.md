@@ -101,3 +101,29 @@ These methods can be called from either thread:
 [[nodiscard]] size_t capacity() const noexcept;
 ```
 * **Returns**: The maximum number of usable items the queue can hold.
+
+---
+
+## Benchmarks
+
+- **CPU:**: `Intel Core i7-1255U` (2 P-cores / 4 threads up to 4.7 GHz)
+- **Cache**: 352 Kib L1d, 6.5 Mib L2, 12 Mib L3
+- **OS / Power:** Fedora Linux 45 (kernel `7.3.8-300.fc45.x86_64`) with `performance` governor
+- **Compiler:** GCC 16.2.1 (`-O3`, C++23)
+- **Setup**: See `src/SPSCQueueBenchmark/Config.hpp`
+
+### Same P-Core — Cores 0 & 1 (HyperThread siblings), shared L1d/L2/L3
+
+| Benchmark | `edp::SPSCQueue` | `rigtorp::SPSCQueue` |
+| :--- | :---: | :---: |
+| Decoupled Throughput (Mops/s) | **729.2** | 587.0 |
+| Bounded Throughput (Mops/s) | **717.4** | 662.6 |
+| RTT (ns) | **41** | 43 |
+
+### Cross P-Core — Cores 0 & 2, separate L1d/L2, shared L3
+
+| Benchmark | `edp::SPSCQueue` | `rigtorp::SPSCQueue` |
+| :--- | :---: | :---: |
+| Decoupled Throughput (Mops/s) | **904.0** | 744.1 |
+| Bounded Throughput (Mops/s) | **72.8** | 65.3 |
+| RTT (ns) | 172 | **142** |
