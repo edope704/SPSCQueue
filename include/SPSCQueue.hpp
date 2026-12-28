@@ -46,7 +46,7 @@ class SPSCQueue {
         pop();
       }
       std::allocator_traits<std::allocator<T>>::deallocate( alloc_, slots_,
-                                                            capacity_ + k_queue_padding );
+                                                            capacity_ + 2 * k_queue_padding );
     }
 
     /*
